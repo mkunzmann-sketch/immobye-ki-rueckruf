@@ -62,6 +62,8 @@ class Settings:
     kampagne_tageslimit: int = field(default_factory=lambda: _int("KAMPAGNE_TAGESLIMIT", 50))
     kampagne_objekt_id: int = field(default_factory=lambda: _int("KAMPAGNE_OBJEKT_ID", 0))
     kampagne_puffer: int = field(default_factory=lambda: _int("KAMPAGNE_PUFFER", 3))
+    # Wurde die Kampagnen-Mail schon verschickt? Dann erwähnt Lea sie im Gespräch ("ja"/"nein")
+    kampagne_mail: str = field(default_factory=lambda: os.getenv("KAMPAGNE_MAIL_VERSCHICKT", "nein").strip().lower())
 
     # Testmodus: nur diese Nummern werden angerufen (E.164, kommagetrennt)
     test_numbers: list[str] = field(default_factory=lambda: _list("TEST_NUMBERS"))

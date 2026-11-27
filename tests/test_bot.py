@@ -504,6 +504,7 @@ def test_kampagne_buffer_daily_limit_and_schwabing_call():
     call = apis.calls[0]
     v = call["retell_llm_dynamic_variables"]
     assert v["gespraechsart"] == "neubau_schwabing" and v["makler_vollname"] == "Marco Kunzmann"
+    assert v["anlass"] == "kampagne" and v["kampagne_mail"] == "nein"
     job = [j for j in bot.db.recent_jobs() if j["status"] == "calling"][0]
     bot.handle_call(call_payload("call1", job["id"], data={"ergebnis": "kein_interesse"}))
     assert bot.feed_campaign() == 1          # Tageslimit 4 erreicht

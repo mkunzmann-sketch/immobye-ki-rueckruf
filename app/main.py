@@ -336,7 +336,9 @@ def demo_anruf(token: str = Form(...), nummer: str = Form(...), kunde: str = For
                        "objekt_titel": objekt or "Ihre Immobilienanfrage", "objekt_ort": "",
                        "makler_name": makler or "unser Team", "makler_vollname": makler_voll or "Timon Gottschalk",
                        "firma": settings.firma_gesprochen,
-                       "gespraechsart": "neubau_schwabing" if art == "neubau_schwabing" else "bestand"},
+                       "gespraechsart": "neubau_schwabing" if art == "neubau_schwabing" else "bestand",
+                       "anlass": "kampagne" if art == "neubau_schwabing" else "anfrage",
+                       "kampagne_mail": "ja" if settings.kampagne_mail in ("ja", "1", "true") else "nein"},
             metadata={"demo": True}, idempotency_key=f"demo-{int(time.time())}",
         )
     except Exception as e:  # noqa: BLE001

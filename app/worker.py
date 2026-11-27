@@ -213,6 +213,8 @@ class Bot:
                                 or broker.get("name") or "dem Team"),
             "firma": self.s.firma_gesprochen,
             "gespraechsart": art,
+            "anlass": "kampagne" if (job["activity_id"] is None and art == SCHWABING) else "anfrage",
+            "kampagne_mail": "ja" if self.s.kampagne_mail in ("ja", "1", "true") else "nein",
         }
         attempt = job["attempts"] + 1
         if self.s.dry or not self.retell:
