@@ -134,6 +134,19 @@ def kampagne_import(body: KampagneImport, x_admin_token: str | None = Header(def
     return {"neu": neu, **_kampagne_info()}
 
 
+class KampagneEntfernen(BaseModel):
+    client_ids: list[int]
+    grund: str = "manuell entfernt"
+
+
+@app.post("/admin/kampagne/entfernen")
+def kampagne_entfernen(body: KampagneEntfernen, x_admin_token: str | None = Header(default=None)):
+    """Kontakte aus der Kampagne nehmen (z. B. interne Mitarbeiter), solange sie noch nicht eingeplant sind."""
+    _admin(x_admin_token)
+    n = bot.db.kampagne_remove(body.client_ids, body.grund[:200])
+    return {"entfernt": n, **_kampagne_info()}
+
+
 @app.post("/admin/kampagne/{aktion}")
 def kampagne_schalter(aktion: str, x_admin_token: str | None = Header(default=None)):
     _admin(x_admin_token)

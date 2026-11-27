@@ -550,3 +550,10 @@ def test_calls_are_logged_for_overview():
     assert rows["call1"]["ergebnis"] == "qualifiziert" and rows["call1"]["client_id"] == 1 and not rows["call1"]["test"]
     assert "Do 17 Uhr" in rows["call1"]["data_json"] and rows["call1"]["summary"] == "Will besichtigen."
     assert rows["demo1"]["test"] == 1 and rows["demo1"]["name"] == "Herr Kunzmann" and rows["demo1"]["ergebnis"] == "kein_interesse"
+
+
+def test_kampagne_remove_internal():
+    bot, apis, clock = _kampagne_bot(n=3)
+    assert bot.db.kampagne_remove([2, 99], "intern") == 1
+    bot.set_kampagne_aktiv(True)
+    assert bot.feed_campaign() == 2

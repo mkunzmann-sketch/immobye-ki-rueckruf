@@ -180,6 +180,15 @@ class DB:
                 neu += cur.rowcount
         return neu
 
+    def kampagne_remove(self, client_ids: list[int], note: str) -> int:
+        n = 0
+        with self.lock:
+            for cid in client_ids:
+                cur = self.conn.execute(
+                    "UPDATE kampagne SET status='uebersprungen', note=? WHERE client_id=? AND status='offen'", (note, int(cid)))
+                n += cur.rowcount
+        return n
+
     def kampagne_next(self, limit: int):
         return self.q("SELECT * FROM kampagne WHERE status='offen' ORDER BY added_at, client_id LIMIT ?", (limit,))
 
