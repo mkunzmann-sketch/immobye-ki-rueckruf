@@ -90,3 +90,9 @@ def test_retell_sync_updates_llm_agent_and_publishes(tmp_path):
     assert ("POST", "/publish-agent-version/agent_x", {"version": 5}) in calls
     settings.retell_agent_id = ""
     settings.public_base_url = ""
+
+
+def test_anrufe_page_and_json_need_token(tmp_path):
+    c = _client(tmp_path)
+    assert c.get("/admin/anrufe").status_code == 200
+    assert c.get("/admin/anrufe.json").status_code == 401

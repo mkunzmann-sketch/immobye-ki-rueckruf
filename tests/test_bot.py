@@ -531,3 +531,22 @@ def test_kampagne_import_ignores_duplicates_and_tracks_cost():
     assert bot.db.kampagne_add([2, 3, 99]) == 1
     bot.handle_call({"call_id": "x", "metadata": {"demo": True}, "call_cost": {"combined_cost": 27.2}})
     assert round(bot.db.cost("2026-10"), 1) == 27.2
+
+
+def test_calls_are_logged_for_overview():
+    bot, apis, clock = make_bot(MON10)
+    bot.poll_inquiries()
+    apis.inquiries = [_inquiry(created=MON10 + timedelta(minutes=1))]
+    clock["now"] = MON10 + timedelta(minutes=7)
+    bot.poll_inquiries()
+    bot.tick()
+    job = bot.db.recent_jobs()[0]
+    bot.handle_call(call_payload("call1", job["id"], data={"ergebnis": "qualifiziert", "besichtigung_wunschzeiten": "Do 17 Uhr"},
+                                 summary="Will besichtigen."))
+    bot.handle_call({"call_id": "demo1", "metadata": {"demo": True}, "disconnection_reason": "user_hangup",
+                     "call_analysis": {"custom_analysis_data": {"ergebnis": "kein_interesse"}, "call_summary": "Test."},
+                     "retell_llm_dynamic_variables": {"kunde_anrede": "Herr Kunzmann", "gespraechsart": "neubau_schwabing"}})
+    rows = {r["call_id"]: dict(r) for r in bot.db.calls()}
+    assert rows["call1"]["ergebnis"] == "qualifiziert" and rows["call1"]["client_id"] == 1 and not rows["call1"]["test"]
+    assert "Do 17 Uhr" in rows["call1"]["data_json"] and rows["call1"]["summary"] == "Will besichtigen."
+    assert rows["demo1"]["test"] == 1 and rows["demo1"]["name"] == "Herr Kunzmann" and rows["demo1"]["ergebnis"] == "kein_interesse"

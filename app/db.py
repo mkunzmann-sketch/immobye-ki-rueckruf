@@ -43,6 +43,26 @@ CREATE TABLE IF NOT EXISTS kampagne (
     planned_at TEXT
 );
 CREATE INDEX IF NOT EXISTS kampagne_status ON kampagne(status, added_at);
+
+-- Protokoll aller beendeten Anrufe (auch Testanrufe) für die Übersichtsseite
+CREATE TABLE IF NOT EXISTS anrufe (
+    call_id TEXT PRIMARY KEY,
+    ts TEXT NOT NULL,
+    job_id INTEGER,
+    client_id INTEGER,
+    name TEXT,
+    phone TEXT,
+    art TEXT,
+    anlass TEXT,
+    versuch INTEGER,
+    ergebnis TEXT,
+    data_json TEXT,
+    summary TEXT,
+    dauer_s INTEGER,
+    recording_url TEXT,
+    test INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS anrufe_ts ON anrufe(ts);
 """
 
 
@@ -181,6 +201,14 @@ class DB:
                            WHERE k.status='eingeplant' GROUP BY erg"""):
             out[f"ergebnis_{r['erg']}"] = r["n"]
         return out
+
+    # --- Anrufprotokoll ------------------------------------------------------
+    def log_call(self, **f) -> None:
+        cols = ",".join(f)
+        self.x(f"INSERT OR REPLACE INTO anrufe({cols}) VALUES({','.join('?' * len(f))})", tuple(f.values()))
+
+    def calls(self, limit: int = 500):
+        return self.q("SELECT * FROM anrufe ORDER BY ts DESC LIMIT ?", (limit,))
 
     # --- Kosten (laut Retell) -------------------------------------------------
     def add_cost(self, month: str, cents: float) -> None:

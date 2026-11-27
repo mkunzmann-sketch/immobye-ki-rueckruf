@@ -26,6 +26,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from . import retell_agent
+from .anrufe_page import ANRUFE_PAGE
 from .clients import PropstackClient, RetellClient, verify_retell_signature
 from .config import settings
 from .db import DB
@@ -273,6 +274,7 @@ In Propstack wird dabei nichts geschrieben.</p>
 <label>Makler (Anrede)</label><input name="makler" id="makler" value="Herr Gottschalk">
 <label>Makler (voller Name)</label><input name="makler_voll" id="makler_voll" value="Timon Gottschalk">
 <button type="submit">Jetzt anrufen</button></form>{meldung}
+<p style="margin-top:24px"><a href="/admin/anrufe" style="font-weight:600">→ Anrufübersicht: wen Lea angerufen hat und was dabei herauskam</a></p>
 <h1 style="margin-top:40px">Kampagne Lenz Schwabing</h1>
 <p class="hint">{kampagne}</p>
 <form method="post" action="/admin/kampagne-schalter"><input type="hidden" name="token" class="tok">
@@ -304,6 +306,26 @@ def _admin_page(meldung: str = "") -> HTMLResponse:
              f"offen {k.get('offen', 0)} · eingeplant {k.get('eingeplant', 0)} · übersprungen {k.get('uebersprungen', 0)} · "
              f"Retell-Kosten diesen Monat {k.get('retell_kosten_usd_monat', 0)} $")
     return HTMLResponse(ADMIN_PAGE.replace("{optionen}", opts).replace("{meldung}", msg).replace("{kampagne}", html.escape(ktext)))
+
+
+@app.get("/admin/anrufe", response_class=HTMLResponse)
+def anrufe_page():
+    return HTMLResponse(ANRUFE_PAGE)
+
+
+@app.get("/admin/anrufe.json")
+def anrufe_json(x_admin_token: str | None = Header(default=None)):
+    _admin(x_admin_token)
+    out = []
+    for r in bot.db.calls(2000):
+        d = dict(r)
+        try:
+            d["data"] = json.loads(d.pop("data_json") or "{}")
+        except ValueError:
+            d["data"] = {}
+        d["test"] = bool(d["test"])
+        out.append(d)
+    return {"anrufe": out}
 
 
 @app.post("/admin/kampagne-schalter", response_class=HTMLResponse)

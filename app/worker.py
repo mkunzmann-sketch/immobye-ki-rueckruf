@@ -1,6 +1,7 @@
 """Der eigentliche Ablauf: Anfragen holen, anrufen, Ergebnis nach Propstack schreiben."""
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime, timedelta, timezone
 
@@ -255,6 +256,7 @@ class Bot:
         meta = call.get("metadata") or {}
         if meta.get("demo"):
             log.info("Demo-Anruf %s beendet: %s", call_id, (call.get("call_analysis") or {}).get("custom_analysis_data"))
+            self._log(call, None, classify_call(call), test=True)
             return "demo"
         job = self.db.get_job(int(meta["job_id"])) if meta.get("job_id") else None
         job = job or self.db.job_by_call(call_id)
@@ -266,6 +268,7 @@ class Bot:
 
         res = classify_call(call)
         log.info("Auftrag %s: Call %s -> %s %s", job["id"], call_id, res.kind, res.ergebnis or res.reason)
+        self._log(call, job, res)
         if res.kind == "retry":
             return self._after_failed_attempt(job, final_ergebnis="nicht_erreicht")
         if res.kind == "tech":
@@ -274,6 +277,24 @@ class Bot:
         if res.kind == "invalid":
             return self._finish(job, "nummer_ungueltig", extra="Die hinterlegte Nummer ist nicht erreichbar/ungültig.")
         return self._finish(job, res.ergebnis, data=res.data, summary=res.summary)
+
+    def _log(self, call: dict, job, res, test: bool = False) -> None:
+        """Jeden beendeten Anruf für die Übersichtsseite festhalten (Fehler hier stören den Ablauf nie)."""
+        try:
+            v = call.get("retell_llm_dynamic_variables") or {}
+            ergebnis = res.ergebnis if res.kind == "talked" else {
+                "retry": "nicht_erreicht", "tech": "technischer_fehler", "invalid": "nummer_ungueltig"}.get(res.kind, res.kind)
+            self.db.log_call(
+                call_id=call.get("call_id") or "", ts=iso(self.clock()),
+                job_id=job["id"] if job else None, client_id=job["client_id"] if job else None,
+                name=v.get("kunde_anrede") or "", phone=(job["phone"] if job else None) or call.get("to_number") or "",
+                art=(_art(job) if job else None) or v.get("gespraechsart") or "",
+                anlass=v.get("anlass") or ("kampagne" if job and job["activity_id"] is None else "anfrage"),
+                versuch=job["attempts"] if job else 1, ergebnis=ergebnis,
+                data_json=json.dumps(res.data or {}, ensure_ascii=False), summary=res.summary or "",
+                dauer_s=res.duration_s, recording_url=call.get("recording_url") or "", test=1 if test else 0)
+        except Exception:  # noqa: BLE001
+            log.exception("Anruf konnte nicht protokolliert werden")
 
     def _after_failed_attempt(self, job, *, final_ergebnis: str, extra: str = "") -> str:
         if job["attempts"] < self.s.max_attempts:
