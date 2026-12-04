@@ -31,7 +31,7 @@ class FakeAPIs:
         self.brokers = [{"id": 7, "salutation": "ms", "first_name": "Lisa", "last_name": "Matthijsen",
                          "name": "Lisa Matthijsen"}]
         self.inquiries = []
-        self.posts, self.puts, self.calls = [], [], []
+        self.posts, self.puts, self.calls, self.mails = [], [], [], []
         self.call_counter = 0
 
     def propstack(self, req: httpx.Request):
@@ -44,6 +44,11 @@ class FakeAPIs:
             return httpx.Response(200, json=self.units[int(p.split("/")[-1])])
         if req.method == "GET" and p == "/brokers":
             return httpx.Response(200, json=self.brokers)
+        if req.method == "POST" and p == "/messages":
+            if getattr(self, "mail_fehler", False):
+                return httpx.Response(403, json={"error": "forbidden"})
+            self.mails.append(json.loads(req.content))
+            return httpx.Response(200, json={"ok": True, "id": len(self.mails)})
         if req.method == "POST" and p == "/tasks":
             self.posts.append(json.loads(req.content))
             return httpx.Response(201, json={"id": len(self.posts)})
@@ -557,3 +562,161 @@ def test_kampagne_remove_internal():
     assert bot.db.kampagne_remove([2, 99], "intern") == 1
     bot.set_kampagne_aktiv(True)
     assert bot.feed_campaign() == 2
+
+
+# ---------------------------------------------------------------------------
+# Kampagne: Auswahl der Kontakte und Mail-Vorlauf
+# ---------------------------------------------------------------------------
+from app.logic import kampagne_ausschluss, kampagne_score, kontakt_email  # noqa: E402
+
+
+def _kontakt(i, **kw):
+    c = {"id": i, "salutation": "mr", "first_name": "Max", "last_name": f"Muster{i}", "name": f"Max Muster{i}",
+         "home_cell": f"0151 2345{i:04d}", "email": f"max{i}@example.com", "groups": [],
+         "created_at": "2021-01-10T10:00:00+01:00", "last_contact_at": "2022-01-10T10:00:00+01:00"}
+    c.update(kw)
+    return c
+
+
+def test_ausschluss_gruende():
+    sperre = {G["n"]}
+    ok = _kontakt(1)
+    assert kampagne_ausschluss(ok, sperr_gruppen=sperre, braucht_mail=True) is None
+    assert kampagne_ausschluss(_kontakt(2, is_company=True), sperr_gruppen=sperre, braucht_mail=True) == "Firmenkontakt"
+    assert "Telefon" in kampagne_ausschluss(_kontakt(3, home_cell="123"), sperr_gruppen=sperre, braucht_mail=True)
+    assert "E-Mail" in kampagne_ausschluss(_kontakt(4, email=""), sperr_gruppen=sperre, braucht_mail=True)
+    assert kampagne_ausschluss(_kontakt(4, email=""), sperr_gruppen=sperre, braucht_mail=False) is None
+    assert "abgemeldet" in kampagne_ausschluss(_kontakt(5, newsletter_unsubscribed=True), sperr_gruppen=sperre, braucht_mail=True)
+    assert "nicht anrufen" in kampagne_ausschluss(_kontakt(6, groups=[{"id": G["n"]}]), sperr_gruppen=sperre, braucht_mail=True)
+    assert "archiviert" in kampagne_ausschluss(_kontakt(7, archived=True), sperr_gruppen=sperre, braucht_mail=True)
+    assert "widerrufen" in kampagne_ausschluss(_kontakt(8, gdpr_status=3), sperr_gruppen=sperre, braucht_mail=True)
+    assert kontakt_email({"email": None, "emails": ["a@b.de"]}) == "a@b.de"
+
+
+def test_score_frische_kapitalanleger_vorn():
+    now = datetime(2026, 12, 7, 9, 0, tzinfo=BER)
+    alt = _kontakt(1, created_at="2019-03-01T10:00:00+01:00", last_contact_at="2020-05-01T10:00:00+02:00")
+    frisch = _kontakt(2, created_at="2026-09-01T10:00:00+02:00", last_contact_at="2026-11-20T10:00:00+01:00",
+                      groups=[{"id": 5, "name": "Kapitalanleger neu"}], rating=2)
+    s_alt, _ = kampagne_score(alt, now)
+    s_frisch, warum = kampagne_score(frisch, now)
+    assert s_frisch > s_alt + 40
+    assert "Kapitalanleger" in warum
+    assert kampagne_score({"id": 3}, now)[0] == 0
+
+
+def _mail_bot(now, n=6, **kw):
+    bot, apis, clock = make_bot(now, **kw)
+    bot.s.kampagne_mail_snippet_id = 77
+    bot.s.kampagne_tageslimit = 3
+    bot.s.kampagne_puffer = 2
+    bot.s.schwabing_broker_id = 208152
+    apis.brokers.append({"id": 208152, "salutation": "mr", "first_name": "Marco", "last_name": "Kunzmann",
+                         "name": "Marco Kunzmann"})
+    for i in range(1, n + 1):
+        # je höher die Nummer, desto frischer der Kontakt
+        apis.contacts[100 + i] = _kontakt(100 + i, last_contact_at=f"202{i}-06-01T10:00:00+02:00")
+    bot.db.kampagne_add([100 + i for i in range(1, n + 1)])
+    bot.set_kampagne_aktiv(True)
+    return bot, apis, clock
+
+
+def test_bewertung_sortiert_aus_und_vergibt_punkte():
+    now = datetime(2026, 12, 7, 8, 0, tzinfo=BER)
+    bot, apis, _ = _mail_bot(now)
+    apis.contacts[103]["is_company"] = True
+    assert bot.score_campaign() == 6
+    assert bot.db.kampagne_row(103)["status"] == "aussortiert"
+    assert bot.db.kampagne_row(103)["grund"] == "Firmenkontakt"
+    assert bot.db.kampagne_row(106)["score"] > bot.db.kampagne_row(101)["score"]
+    assert bot.db.kampagne_unbewertet_anzahl() == 0
+    assert [r["client_id"] for r in bot.db.kampagne_next(2)] == [106, 105]
+
+
+def test_mail_vorlauf_erst_mail_dann_anruf_am_nachmittag():
+    now = datetime(2026, 12, 7, 8, 30, tzinfo=BER)  # Montag
+    bot, apis, clock = _mail_bot(now)
+    assert bot.mail_campaign() == 0          # noch nichts bewertet
+    bot.score_campaign()
+    assert bot.mail_campaign() == 0          # vor 9 Uhr
+    clock["now"] = datetime(2026, 12, 7, 9, 5, tzinfo=BER)
+    assert bot.mail_campaign() == 3          # Tageslimit, die besten zuerst
+    assert [m["message"]["client_ids"][0] for m in apis.mails] == [106, 105, 104]
+    m = apis.mails[0]["message"]
+    assert m["snippet_id"] == 77 and m["broker_id"] == 208152 and m["to"] == ["max106@example.com"]
+    assert bot.mail_campaign() == 0          # heute nichts mehr
+    assert bot.feed_campaign() == 0          # vor 15 Uhr kein Anruf
+    clock["now"] = datetime(2026, 12, 7, 15, 2, tzinfo=BER)
+    assert bot.mail_campaign() == 0          # nach 15 Uhr keine Mails mehr
+    assert bot.feed_campaign() == 2          # Puffer
+    assert bot.tick() == 1
+    v = apis.calls[0]["retell_llm_dynamic_variables"]
+    assert v["kampagne_mail"] == "ja" and v["anlass"] == "kampagne" and v["gespraechsart"] == "neubau_schwabing"
+    assert apis.calls[0]["metadata"]["client_id"] == 106
+    assert bot.db.kampagne_row(101)["status"] == "offen"   # hat keine Mail, wird nicht angerufen
+
+
+def test_mail_vorlauf_reste_am_naechsten_morgen_und_neues_paket():
+    now = datetime(2026, 12, 7, 9, 5, tzinfo=BER)
+    bot, apis, clock = _mail_bot(now)
+    bot.score_campaign()
+    assert bot.mail_campaign() == 3
+    clock["now"] = datetime(2026, 12, 8, 9, 10, tzinfo=BER)
+    assert bot.mail_campaign() == 3                         # neues Tagespaket
+    assert len(apis.mails) == 6
+    assert bot.feed_campaign() == 2                         # Reste von gestern schon morgens
+    eingeplant = [r["client_id"] for r in bot.db.q("SELECT client_id FROM kampagne WHERE status='eingeplant'")]
+    assert set(eingeplant) <= {106, 105, 104}
+
+
+def test_absage_zwischen_mail_und_anruf_wird_beachtet():
+    now = datetime(2026, 12, 7, 9, 5, tzinfo=BER)
+    bot, apis, clock = _mail_bot(now)
+    bot.score_campaign()
+    bot.mail_campaign()
+    apis.contacts[106]["groups"] = [{"id": G["n"]}]          # hat per Mail abgesagt
+    clock["now"] = datetime(2026, 12, 7, 15, 5, tzinfo=BER)
+    bot.feed_campaign()
+    assert bot.db.kampagne_row(106)["status"] == "uebersprungen"
+    bot.tick()
+    assert all(c["metadata"]["client_id"] != 106 for c in apis.calls)
+
+
+def test_mail_vorlauf_im_testmodus_nur_testnummern():
+    now = datetime(2026, 12, 7, 9, 5, tzinfo=BER)
+    bot, apis, _ = _mail_bot(now, mode="test", test_numbers=["+4915123450106"])
+    bot.score_campaign()
+    assert bot.mail_campaign() == 1
+    assert apis.mails[0]["message"]["to"] == ["max106@example.com"]
+    assert bot.db.kampagne_row(105)["status"] == "uebersprungen"
+
+
+def test_mailfehler_stoppt_versand_ohne_kontakte_zu_verbrennen():
+    now = datetime(2026, 12, 7, 9, 5, tzinfo=BER)
+    bot, apis, _ = _mail_bot(now)
+    bot.score_campaign()
+    apis.mail_fehler = True
+    assert bot.mail_campaign() == 0
+    assert "403" in bot.db.get_state("kampagne_mail_fehler")
+    assert bot.db.kampagne_stats().get("offen") == 6
+
+
+def test_min_score_haelt_schwache_kontakte_zurueck():
+    now = datetime(2026, 12, 7, 9, 5, tzinfo=BER)
+    bot, apis, _ = _mail_bot(now)
+    bot.score_campaign()
+    bot.s.kampagne_min_score = bot.db.kampagne_row(105)["score"]
+    bot.s.kampagne_tageslimit = 10
+    assert bot.mail_campaign() == 2
+    assert {m["message"]["client_ids"][0] for m in apis.mails} == {106, 105}
+
+
+def test_ohne_snippet_bleibt_alter_ablauf_aber_beste_zuerst():
+    now = datetime(2026, 12, 7, 10, 0, tzinfo=BER)
+    bot, apis, _ = _mail_bot(now)
+    bot.s.kampagne_mail_snippet_id = 0
+    bot.score_campaign()
+    assert bot.mail_campaign() == 0
+    assert bot.feed_campaign() == 2
+    assert bot.db.kampagne_row(106)["status"] == "eingeplant"
+    assert not apis.mails

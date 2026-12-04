@@ -95,6 +95,8 @@ async def lifespan(app: FastAPI):
         tasks.append(asyncio.create_task(_loop("Anfragen", bot.poll_inquiries, settings.poll_interval_sec)))
         tasks.append(asyncio.create_task(_loop("Anrufe", bot.tick, settings.tick_interval_sec)))
         tasks.append(asyncio.create_task(_loop("Kampagne", bot.feed_campaign, 120)))
+        tasks.append(asyncio.create_task(_loop("Kampagne-Bewertung", bot.score_campaign, 30)))
+        tasks.append(asyncio.create_task(_loop("Kampagne-Mail", bot.mail_campaign, 120)))
     yield
     for t in tasks:
         t.cancel()
@@ -113,6 +115,10 @@ def _kampagne_info() -> dict:
         return {}
     monat = bot.clock().strftime("%Y-%m")
     return {"aktiv": bot.kampagne_aktiv(), "tageslimit": settings.kampagne_tageslimit, **bot.db.kampagne_stats(),
+            "mail_vorlauf": bot.mail_vorlauf(), "mail_zeit": settings.kampagne_mail_zeit,
+            "anruf_ab": settings.kampagne_anruf_ab, "min_score": settings.kampagne_min_score,
+            "punkte_verteilung": bot.db.kampagne_verteilung(), "aussortiert_gruende": bot.db.kampagne_gruende(),
+            "mail_fehler": bot.db.get_state("kampagne_mail_fehler") or "",
             "retell_kosten_usd_monat": round(bot.db.cost(monat) / 100, 2)}
 
 
@@ -316,8 +322,20 @@ def _admin_page(meldung: str = "") -> HTMLResponse:
     msg = f'<div class="msg">{html.escape(meldung)}</div>' if meldung else ""
     k = _kampagne_info()
     ktext = (f"Status: {'läuft' if k.get('aktiv') else 'pausiert'} · Tageslimit {k.get('tageslimit')} · "
-             f"offen {k.get('offen', 0)} · eingeplant {k.get('eingeplant', 0)} · übersprungen {k.get('uebersprungen', 0)} · "
+             f"offen {k.get('offen', 0)} (davon noch unbewertet {k.get('unbewertet', 0)}) · "
+             f"Mail verschickt, Anruf steht aus {k.get('mail', 0)} · eingeplant {k.get('eingeplant', 0)} · "
+             f"übersprungen {k.get('uebersprungen', 0)} · aussortiert {k.get('aussortiert', 0)} · "
              f"Retell-Kosten diesen Monat {k.get('retell_kosten_usd_monat', 0)} $")
+    if k.get("mail_vorlauf"):
+        ktext += f" · Mail um {k.get('mail_zeit')}, Anrufe ab {k.get('anruf_ab')}"
+    else:
+        ktext += " · ohne Mail-Vorlauf (KAMPAGNE_MAIL_SNIPPET_ID fehlt)"
+    if k.get("punkte_verteilung"):
+        ktext += " · Punkte: " + ", ".join(f"{b}: {n}" for b, n in k["punkte_verteilung"].items())
+    if k.get("aussortiert_gruende"):
+        ktext += " · Aussortiert: " + ", ".join(f"{g}: {n}" for g, n in k["aussortiert_gruende"].items())
+    if k.get("mail_fehler"):
+        ktext += f" · ACHTUNG: {k['mail_fehler']}"
     return HTMLResponse(ADMIN_PAGE.replace("{optionen}", opts).replace("{meldung}", msg).replace("{kampagne}", html.escape(ktext)))
 
 

@@ -62,6 +62,15 @@ class Settings:
     kampagne_tageslimit: int = field(default_factory=lambda: _int("KAMPAGNE_TAGESLIMIT", 50))
     kampagne_objekt_id: int = field(default_factory=lambda: _int("KAMPAGNE_OBJEKT_ID", 0))
     kampagne_puffer: int = field(default_factory=lambda: _int("KAMPAGNE_PUFFER", 3))
+    # Auswahl: Kontakte unter dieser Punktzahl ruft Lea nicht an (0 = keine Schwelle, nur Reihenfolge)
+    kampagne_min_score: int = field(default_factory=lambda: _int("KAMPAGNE_MIN_SCORE", 0))
+    # Wie viele Kontakte pro Durchlauf (alle 30 Sek.) bewertet werden
+    kampagne_bewerten_pro_lauf: int = field(default_factory=lambda: _int("KAMPAGNE_BEWERTEN_PRO_LAUF", 15))
+    # Mail-Vorlauf: Propstack-Textbaustein, der morgens an das Tagespaket geht (0 = kein Mail-Vorlauf).
+    # Lea ruft diese Kontakte erst ab KAMPAGNE_ANRUF_AB an.
+    kampagne_mail_snippet_id: int = field(default_factory=lambda: _int("KAMPAGNE_MAIL_SNIPPET_ID", 0))
+    kampagne_mail_zeit: str = field(default_factory=lambda: os.getenv("KAMPAGNE_MAIL_ZEIT", "09:00"))
+    kampagne_anruf_ab: str = field(default_factory=lambda: os.getenv("KAMPAGNE_ANRUF_AB", "15:00"))
     # Wurde die Kampagnen-Mail schon verschickt? Dann erwähnt Lea sie im Gespräch ("ja"/"nein")
     kampagne_mail: str = field(default_factory=lambda: os.getenv("KAMPAGNE_MAIL_VERSCHICKT", "nein").strip().lower())
 

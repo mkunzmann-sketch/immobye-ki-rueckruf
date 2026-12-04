@@ -51,6 +51,33 @@ Für Lenz Schwabing ruft Lea zusätzlich Kontakte an, die ausdrücklich in Telef
   Notizen am Objekt `KAMPAGNE_OBJEKT_ID`, sobald gesetzt.
 - `/health` zeigt den Stand der Kampagne und die Retell-Kosten des Monats.
 
+### Auswahl: wen Lea anruft
+
+Jeder importierte Kontakt wird einmal aus Propstack gelesen und bewertet (läuft automatisch im Hintergrund,
+15 Kontakte alle 30 Sekunden).
+- **Aussortiert** (kein Anruf): archiviert, gesperrt, DSGVO widerrufen, Merkmal „KI: nicht anrufen“, Warnhinweis,
+  Firmenkontakt, keine gültige Telefonnummer; mit Mail-Vorlauf zusätzlich: keine E-Mail-Adresse oder von E-Mails
+  abgemeldet.
+- **Punkte 0–100** für alle anderen: letzter Kontakt (bis 35), wie neu der Kontakt ist (bis 25), Merkmal mit
+  „Kapitalanleger/Investor/Webinar“ im Namen (15), Bewertung in Propstack (bis 15), Mobilnummer (5), Anrede und
+  Nachname vorhanden (5).
+- Angerufen wird in der Reihenfolge der Punkte, die besten zuerst. Mit `KAMPAGNE_MIN_SCORE` lässt sich eine
+  Untergrenze setzen (Standard 0 = keine). Die Testseite `/admin` und `/health` zeigen die Punkteverteilung und
+  die Gründe fürs Aussortieren.
+
+### Mail-Vorlauf in Tagespaketen
+
+Ist `KAMPAGNE_MAIL_SNIPPET_ID` gesetzt (ID eines Propstack-Textbausteins, Text siehe `docs/kampagne-mail.md`),
+läuft die Kampagne so:
+1. Ab `KAMPAGNE_MAIL_ZEIT` (Standard 09:00) geht die Mail an das Tagespaket: die `KAMPAGNE_TAGESLIMIT` besten
+   offenen Kontakte. Versand über Propstack (`POST /messages`) aus dem Postfach von `SCHWABING_BROKER_ID`.
+2. Ab `KAMPAGNE_ANRUF_AB` (Standard 15:00) ruft Lea genau diese Kontakte an und erwähnt die Mail.
+   Wer am selben Tag nicht mehr drankommt, wird am nächsten Werktag ab 9 Uhr angerufen.
+3. Vor jedem Anruf wird das Merkmal „KI: nicht anrufen“ erneut geprüft – so greifen Absagen per Mail.
+Schlägt der Mailversand fehl (z. B. fehlendes Recht), stoppt der Versand, kein Kontakt geht verloren, und die
+Testseite zeigt den Fehler. Im Testmodus gehen Mails nur an Kontakte, deren Nummer in `TEST_NUMBERS` steht.
+Ohne `KAMPAGNE_MAIL_SNIPPET_ID` ruft Lea wie bisher direkt an (ohne Mail), aber ebenfalls die besten zuerst.
+
 ## Betriebsarten (`MODE`)
 
 - `dry` – holt Anfragen und protokolliert, ruft niemanden an, schreibt nichts nach Propstack.
@@ -75,7 +102,7 @@ Für Lenz Schwabing ruft Lea zusätzlich Kontakte an, die ausdrücklich in Telef
 
 Kontakte: Lesen, Anzeigen, Aktualisieren · Objekte: Lesen, Anzeigen · **Aktivitäten: Lesen, Anzeigen** ·
 Notizen/Aufgaben/Termine: Lesen, Anzeigen, Erstellen, Aktualisieren · Merkmale: Lesen, Anzeigen ·
-Nutzer: Lesen · Aktivitätstypen: Lesen.
+Nutzer: Lesen · Aktivitätstypen: Lesen · für den Mail-Vorlauf zusätzlich **E-Mails/Nachrichten: Erstellen**.
 
 ## Leitfaden ändern
 

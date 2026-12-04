@@ -241,7 +241,7 @@ FELD_LABELS = [
     ("lenz_schwabing_angesprochen", "Lenz Schwabing vorgestellt"),
     ("lenz_schwabing_interesse", "Infos Lenz Schwabing gewünscht"),
     ("immobilien_im_bestand", "Hat schon vermietete Immobilien"),
-    ("preisrahmen_passt", "Preisrahmen ca. 500.000 € (5 % EK + NK) passt"),
+    ("preisrahmen_passt", "Preisrahmen ca. 500.000 € (EK nur Kaufnebenkosten) passt"),
     ("beratung_wunschzeiten", "Wunschzeiten Beratungsgespräch"),
     ("besichtigung_wunschzeiten", "Wunschzeiten Besichtigung"),
     ("rueckruf_wunschzeit", "Wunschzeit Rückruf"),
@@ -377,6 +377,98 @@ def build_plan(
         if not (schwabing and ergebnis == "qualifiziert") and str(data.get("beratung_wunschzeiten") or "").strip():
             plan.tasks.append(Task("Lenz Schwabing: Beratungsgespräch vereinbaren", window.task_due(now, 24)))
     return plan
+
+
+# ---------------------------------------------------------------------------
+# Kampagne: Wen lohnt es sich anzurufen?
+# ---------------------------------------------------------------------------
+
+_ANLEGER_WORTE = ("kapitalanl", "investor", "anleger", "webinar", "investment")
+
+
+def _datum(raw) -> datetime | None:
+    if not raw:
+        return None
+    try:
+        d = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=ZoneInfo("Europe/Berlin"))
+
+
+def _monate_her(d: datetime | None, now: datetime) -> float | None:
+    return None if d is None else max((now - d).days, 0) / 30.4
+
+
+def kontakt_email(contact: dict) -> str | None:
+    kandidaten = [contact.get("email")] + list(contact.get("emails") or [])
+    for e in kandidaten:
+        e = (e or "").strip() if isinstance(e, str) else ""
+        if "@" in e and "." in e.split("@")[-1]:
+            return e
+    return None
+
+
+def kampagne_ausschluss(contact: dict, *, sperr_gruppen: set[int], braucht_mail: bool) -> str | None:
+    """Grund, warum dieser Kontakt gar nicht angerufen werden soll – oder None."""
+    gruppen = set(contact.get("group_ids") or []) | {g["id"] for g in contact.get("groups") or []
+                                                     if isinstance(g, dict) and g.get("id")}
+    if contact.get("archived"):
+        return "Kontakt archiviert"
+    if contact.get("gdpr_status") == 3:
+        return "DSGVO-Einwilligung widerrufen"
+    if gruppen & sperr_gruppen:
+        return "Merkmal 'KI: nicht anrufen'"
+    if contact.get("locked"):
+        return "Kontakt gesperrt"
+    if str(contact.get("warning_notice") or "").strip():
+        return "Warnhinweis am Kontakt"
+    if contact.get("is_company"):
+        return "Firmenkontakt"
+    if not pick_phone(contact):
+        return "keine gültige Telefonnummer"
+    if braucht_mail and not kontakt_email(contact):
+        return "keine E-Mail-Adresse"
+    if braucht_mail and contact.get("newsletter_unsubscribed"):
+        return "von E-Mails abgemeldet"
+    return None
+
+
+def kampagne_score(contact: dict, now: datetime) -> tuple[int, str]:
+    """Punkte 0–100: je höher, desto eher lohnt der Anruf. Dazu eine kurze Begründung."""
+    punkte, gruende = 0, []
+    # Letzter echter Kontakt (höchstens 35 Punkte)
+    m = _monate_her(_datum(contact.get("last_contact_at")), now)
+    if m is not None:
+        p = 35 if m <= 6 else 28 if m <= 12 else 18 if m <= 24 else 8 if m <= 36 else 0
+        punkte += p
+        gruende.append(f"letzter Kontakt vor {int(m)} Mon.")
+    # Wie neu der Kontakt ist (höchstens 25 Punkte)
+    m = _monate_her(_datum(contact.get("created_at")), now)
+    if m is not None:
+        p = 25 if m <= 6 else 20 if m <= 12 else 12 if m <= 24 else 6 if m <= 48 else 0
+        punkte += p
+        gruende.append(f"angelegt vor {int(m)} Mon.")
+    # Merkmale, die auf Kapitalanleger hindeuten (15 Punkte)
+    namen = " ".join(str(g.get("name") or "").lower() for g in contact.get("groups") or [] if isinstance(g, dict))
+    if any(w in namen for w in _ANLEGER_WORTE):
+        punkte += 15
+        gruende.append("Merkmal Kapitalanleger")
+    # Bewertung in Propstack (höchstens 15 Punkte)
+    try:
+        rating = int(contact.get("rating") or 0)
+    except (TypeError, ValueError):
+        rating = 0
+    if rating > 0:
+        punkte += min(rating, 3) * 5
+        gruende.append(f"Bewertung {rating}")
+    # Mobil erreichbar und mit Namen ansprechbar (je 5 Punkte)
+    if normalize_phone(contact.get("home_cell")) or normalize_phone(contact.get("office_cell")):
+        punkte += 5
+        gruende.append("Mobilnummer")
+    if (contact.get("last_name") or "").strip() and contact.get("salutation") in ("mr", "ms", "mrs"):
+        punkte += 5
+    return min(punkte, 100), ", ".join(gruende) or "keine Anhaltspunkte"
 
 
 def next_attempt_at(now: datetime, attempts_done: int, delays_min: list[int], window: CallWindow) -> datetime:

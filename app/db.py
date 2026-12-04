@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS processed (key TEXT PRIMARY KEY, created_at TEXT);
 -- Kampagne: Kontakte mit Einwilligung, die Lea nacheinander anruft
 CREATE TABLE IF NOT EXISTS kampagne (
     client_id INTEGER PRIMARY KEY,
-    status TEXT NOT NULL,          -- offen | eingeplant | uebersprungen
+    status TEXT NOT NULL,          -- offen | mail | eingeplant | uebersprungen | aussortiert
     job_id INTEGER,
     note TEXT,
     added_at TEXT NOT NULL,
@@ -93,6 +93,12 @@ class DB:
             self.conn.execute("ALTER TABLE jobs ADD COLUMN art TEXT")
         except sqlite3.OperationalError:
             pass
+        # Kampagne: Bewertung und Mail-Vorlauf nachrüsten (ältere Datenbanken)
+        for spalte in ("score INTEGER", "grund TEXT", "mail_at TEXT"):
+            try:
+                self.conn.execute(f"ALTER TABLE kampagne ADD COLUMN {spalte}")
+            except sqlite3.OperationalError:
+                pass
 
     def q(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
         with self.lock:
@@ -189,8 +195,52 @@ class DB:
                 n += cur.rowcount
         return n
 
-    def kampagne_next(self, limit: int):
-        return self.q("SELECT * FROM kampagne WHERE status='offen' ORDER BY added_at, client_id LIMIT ?", (limit,))
+    def kampagne_next(self, limit: int, min_score: int = 0):
+        """Offene Kontakte, die besten zuerst. Unbewertete zählen wie 0 Punkte und kommen zuletzt."""
+        return self.q(
+            """SELECT * FROM kampagne WHERE status='offen' AND (? <= 0 OR IFNULL(score, -1) >= ?)
+               ORDER BY IFNULL(score, -1) DESC, added_at, client_id LIMIT ?""", (min_score, min_score, limit))
+
+    def kampagne_row(self, client_id: int):
+        r = self.q("SELECT * FROM kampagne WHERE client_id=?", (client_id,))
+        return r[0] if r else None
+
+    def kampagne_unbewertet(self, limit: int):
+        return self.q("SELECT * FROM kampagne WHERE status='offen' AND score IS NULL ORDER BY added_at, client_id LIMIT ?",
+                      (limit,))
+
+    def kampagne_unbewertet_anzahl(self) -> int:
+        return self.q("SELECT COUNT(*) n FROM kampagne WHERE status='offen' AND score IS NULL")[0]["n"]
+
+    def kampagne_set_score(self, client_id: int, score: int, grund: str, aussortiert: bool = False) -> None:
+        if aussortiert:
+            self.x("UPDATE kampagne SET score=?, grund=?, status='aussortiert', note=? WHERE client_id=? AND status='offen'",
+                   (score, grund[:300], grund[:200], client_id))
+        else:
+            self.x("UPDATE kampagne SET score=?, grund=? WHERE client_id=?", (score, grund[:300], client_id))
+
+    def kampagne_mark_mail(self, client_id: int, at: str) -> None:
+        self.x("UPDATE kampagne SET status='mail', mail_at=? WHERE client_id=?", (at, client_id))
+
+    def kampagne_mails_since(self, since: str) -> int:
+        return self.q("SELECT COUNT(*) n FROM kampagne WHERE mail_at>=?", (since,))[0]["n"]
+
+    def kampagne_mail_wartend(self, limit: int):
+        """Kontakte, die die Mail bekommen haben und noch nicht angerufen wurden – älteste Mail zuerst."""
+        return self.q("SELECT * FROM kampagne WHERE status='mail' ORDER BY mail_at, IFNULL(score, -1) DESC, client_id LIMIT ?",
+                      (limit,))
+
+    def kampagne_verteilung(self) -> dict:
+        """Wie viele offene, bewertete Kontakte in welchem Punktebereich liegen."""
+        out = {}
+        for r in self.q("""SELECT (score / 10) * 10 AS b, COUNT(*) n FROM kampagne
+                           WHERE status='offen' AND score IS NOT NULL GROUP BY b ORDER BY b DESC"""):
+            out[f"{r['b']}-{r['b'] + 9}"] = r["n"]
+        return out
+
+    def kampagne_gruende(self) -> dict:
+        return {r["grund"]: r["n"] for r in self.q(
+            "SELECT grund, COUNT(*) n FROM kampagne WHERE status='aussortiert' GROUP BY grund ORDER BY n DESC")}
 
     def kampagne_mark(self, client_id: int, status: str, job_id: int | None = None, note: str | None = None,
                       at: str | None = None) -> None:
@@ -209,6 +259,7 @@ class DB:
         for r in self.q("""SELECT IFNULL(j.outcome, j.status) erg, COUNT(*) n FROM kampagne k JOIN jobs j ON j.id=k.job_id
                            WHERE k.status='eingeplant' GROUP BY erg"""):
             out[f"ergebnis_{r['erg']}"] = r["n"]
+        out["unbewertet"] = self.kampagne_unbewertet_anzahl()
         return out
 
     # --- Anrufprotokoll ------------------------------------------------------

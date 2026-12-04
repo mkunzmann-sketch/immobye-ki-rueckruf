@@ -87,6 +87,14 @@ class PropstackClient:
             task["note_type_id"] = note_type_id
         return self._post("/tasks", {"task": task})
 
+    def send_snippet_mail(self, *, broker_id: int, to: str, snippet_id: int, client_id: int,
+                          property_id: int | None = None):
+        """Verschickt einen Propstack-Textbaustein als E-Mail über das Postfach des Nutzers `broker_id`."""
+        message = {"broker_id": broker_id, "to": [to], "snippet_id": snippet_id, "client_ids": [client_id]}
+        if property_id:
+            message["property_ids"] = [property_id]
+        return self._post("/messages", {"message": message})
+
     def add_groups(self, client_id: int, group_ids: list[int]):
         if not group_ids:
             return None

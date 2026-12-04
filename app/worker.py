@@ -9,7 +9,8 @@ from .clients import PropstackClient, RetellClient
 from .config import Settings
 from .db import DB, iso, now_iso, parse_iso
 from .logic import (
-    SCHWABING, CallWindow, anrede, anrede_dativ, build_plan, classify_call, gespraechsart, next_attempt_at, pick_phone,
+    SCHWABING, CallWindow, _hm, anrede, anrede_dativ, build_plan, classify_call, gespraechsart, kampagne_ausschluss,
+    kampagne_score, kontakt_email, next_attempt_at, pick_phone,
 )
 
 log = logging.getLogger("rueckruf")
@@ -137,6 +138,100 @@ class Bot:
         local = now.astimezone(self.window.zone)
         return local.replace(hour=0, minute=0, second=0, microsecond=0)
 
+    def mail_vorlauf(self) -> bool:
+        """Mit Mail-Vorlauf bekommt das Tagespaket morgens eine Mail, Lea ruft erst nachmittags an."""
+        return self.s.kampagne_mail_snippet_id > 0
+
+    def score_campaign(self) -> int:
+        """Bewertet nach und nach alle offenen Kontakte: Wer gar nicht passt, wird aussortiert,
+        alle anderen bekommen Punkte. Angerufen werden später die mit den meisten Punkten zuerst."""
+        rows = self.db.kampagne_unbewertet(self.s.kampagne_bewerten_pro_lauf)
+        now = self.clock()
+        n = 0
+        for row in rows:
+            cid = row["client_id"]
+            try:
+                contact = self.ps.contact(cid)
+            except Exception as e:  # noqa: BLE001
+                code = getattr(getattr(e, "response", None), "status_code", None)
+                if code == 404:
+                    self.db.kampagne_set_score(cid, 0, "Kontakt in Propstack nicht gefunden", aussortiert=True)
+                    n += 1
+                    continue
+                log.warning("Kampagne: Kontakt %s nicht bewertbar: %s", cid, e)
+                break  # Propstack gerade nicht erreichbar – beim nächsten Durchlauf weiter
+            grund = kampagne_ausschluss(contact, sperr_gruppen={self.s.group_nicht_anrufen},
+                                        braucht_mail=self.mail_vorlauf())
+            if grund:
+                self.db.kampagne_set_score(cid, 0, grund, aussortiert=True)
+            else:
+                score, warum = kampagne_score(contact, now)
+                self.db.kampagne_set_score(cid, score, warum)
+            n += 1
+        return n
+
+    def mail_campaign(self) -> int:
+        """Schickt morgens die Kampagnen-Mail an das Tagespaket (die besten offenen Kontakte)."""
+        if not self.kampagne_aktiv() or not self.mail_vorlauf() or self.s.dry:
+            return 0
+        now = self.clock()
+        local = now.astimezone(self.window.zone)
+        if not self.window._bounds(local.date()):
+            return 0  # Sonntag oder Feiertag
+        if not (_hm(self.s.kampagne_mail_zeit) <= local.time() < _hm(self.s.kampagne_anruf_ab)):
+            return 0
+        if self.db.kampagne_unbewertet_anzahl():
+            return 0  # erst alle bewerten, sonst stimmt die Reihenfolge nicht
+        frei = self.s.kampagne_tageslimit - self.db.kampagne_mails_since(iso(self._tagesbeginn(now)))
+        if frei <= 0:
+            return 0
+        verschickt = 0
+        for row in self.db.kampagne_next(frei * 3, self.s.kampagne_min_score):
+            if verschickt >= frei:
+                break
+            cid = row["client_id"]
+            try:
+                contact = self.ps.contact(cid)
+            except Exception as e:  # noqa: BLE001
+                log.warning("Kampagne: Kontakt %s nicht lesbar: %s", cid, e)
+                break
+            grund = kampagne_ausschluss(contact, sperr_gruppen={self.s.group_nicht_anrufen}, braucht_mail=True)
+            phone = pick_phone(contact)
+            if not grund and self.db.is_blocked(phone):
+                grund = "Nummer auf interner Sperrliste"
+            if not grund and self.s.mode == "test" and phone not in self.s.test_numbers:
+                grund = "Testmodus: Nummer nicht in TEST_NUMBERS"
+            if not grund and self.db.talked_before(cid, self.s.kampagne_objekt_id or None):
+                grund = "bereits angerufen bzw. Auftrag läuft"
+            if grund:
+                self.db.kampagne_mark(cid, "uebersprungen", note=grund, at=iso(now))
+                continue
+            try:
+                self.ps.send_snippet_mail(broker_id=self.s.schwabing_broker_id, to=kontakt_email(contact),
+                                          snippet_id=self.s.kampagne_mail_snippet_id, client_id=cid,
+                                          property_id=self.s.kampagne_objekt_id or None)
+            except Exception as e:  # noqa: BLE001
+                code = getattr(getattr(e, "response", None), "status_code", None)
+                self.db.set_state("kampagne_mail_fehler", f"{iso(now)}: Mailversand fehlgeschlagen ({code or type(e).__name__})")
+                log.exception("Kampagne: Mail an Kontakt %s fehlgeschlagen – Versand für jetzt gestoppt", cid)
+                break
+            self.db.kampagne_mark_mail(cid, iso(now))
+            self.db.set_state("kampagne_mail_fehler", "")
+            verschickt += 1
+        if verschickt:
+            log.info("Kampagne: %s Mails verschickt", verschickt)
+        return verschickt
+
+    def _anruf_reif(self, row, now: datetime) -> bool:
+        """Mail gestern oder früher verschickt – oder heute, und es ist schon Anrufzeit."""
+        mail_at = parse_iso(row["mail_at"])
+        if not mail_at:
+            return False
+        local = now.astimezone(self.window.zone)
+        if mail_at.astimezone(self.window.zone).date() < local.date():
+            return True
+        return local.time() >= _hm(self.s.kampagne_anruf_ab)
+
     def feed_campaign(self) -> int:
         """Plant bis zum Tageslimit neue Kampagnen-Kontakte ein, immer nur wenige auf einmal,
         damit Rückrufe auf echte Anfragen nicht warten müssen."""
@@ -145,12 +240,18 @@ class Bot:
         now = self.clock()
         if not self.window.is_open(now):
             return 0
-        heute = self.db.kampagne_planned_since(iso(self._tagesbeginn(now)))
-        frei = min(self.s.kampagne_tageslimit - heute, self.s.kampagne_puffer - self.db.kampagne_open_jobs())
+        if self.mail_vorlauf():
+            # Das Tageslimit gilt für die Mails; angerufen wird, wer seine Mail schon hat.
+            frei = self.s.kampagne_puffer - self.db.kampagne_open_jobs()
+            kandidaten = [r for r in self.db.kampagne_mail_wartend(max(frei, 0) * 4 + 50) if self._anruf_reif(r, now)]
+        else:
+            heute = self.db.kampagne_planned_since(iso(self._tagesbeginn(now)))
+            frei = min(self.s.kampagne_tageslimit - heute, self.s.kampagne_puffer - self.db.kampagne_open_jobs())
+            kandidaten = self.db.kampagne_next(max(frei, 0) * 4, self.s.kampagne_min_score)
         if frei <= 0:
             return 0
         eingeplant = 0
-        for row in self.db.kampagne_next(frei * 4):
+        for row in kandidaten:
             if eingeplant >= frei:
                 break
             cid = row["client_id"]
@@ -169,8 +270,16 @@ class Bot:
                 self.db.kampagne_mark(cid, "eingeplant", job_id, at=iso(now))
                 eingeplant += 1
         if eingeplant:
-            log.info("Kampagne: %s Kontakte eingeplant (heute bisher %s)", eingeplant, heute + eingeplant)
+            log.info("Kampagne: %s Kontakte eingeplant", eingeplant)
         return eingeplant
+
+    def _mail_bekommen(self, job) -> bool:
+        """Hat dieser Kontakt die Kampagnen-Mail bekommen? Dann erwähnt Lea sie im Gespräch."""
+        if job["activity_id"] is None:
+            row = self.db.kampagne_row(job["client_id"])
+            if row and row["mail_at"]:
+                return True
+        return self.s.kampagne_mail in ("ja", "1", "true")
 
     # ------------------------------------------------------------------
     # 2) Fällige Anrufe starten
@@ -215,7 +324,7 @@ class Bot:
             "firma": self.s.firma_gesprochen,
             "gespraechsart": art,
             "anlass": "kampagne" if (job["activity_id"] is None and art == SCHWABING) else "anfrage",
-            "kampagne_mail": "ja" if self.s.kampagne_mail in ("ja", "1", "true") else "nein",
+            "kampagne_mail": "ja" if self._mail_bekommen(job) else "nein",
         }
         attempt = job["attempts"] + 1
         if self.s.dry or not self.retell:
