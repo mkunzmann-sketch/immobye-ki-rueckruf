@@ -74,7 +74,7 @@ function render(){const L=gefiltert(),erreicht=L.filter(r=>!["nicht_erreicht","n
   const ps=r.client_id?`<a href="https://crm.propstack.de/app/contacts/clients/${r.client_id}/conversation" target="_blank">in Propstack</a>`:"";
   const t=new Date(r.ts);return `<tr><td>${t.toLocaleDateString("de-DE")}<div class="sub">${t.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})}</div></td>
   <td><span class="name">${esc(r.name||"–")}</span>${r.test?'<span class="tag">Test</span>':r.anlass==="kampagne"?'<span class="tag">Kampagne</span>':'<span class="tag">Anfrage</span>'}
-  <div class="sub">${esc(r.phone)}${ps?" · "+ps:""}</div><div class="sub">Versuch ${r.versuch||1}</div></td>
+  <div class="sub">${esc(r.phone)}${ps?" · "+ps:""}</div><div class="sub">Versuch ${r.versuch||1}${r.mail_am?" · Mail "+new Date(r.mail_am).toLocaleDateString("de-DE"):""}</div>${r.auswahl?`<div class="sub">Ausgewählt (${r.punkte} Punkte): ${esc(r.auswahl)}</div>`:""}</td>
   <td><span class="badge ${e[1]}">${esc(e[0])}</span></td><td class="infos">${infos||'<span class="sub">–</span>'}</td>
   <td class="sum">${esc(r.summary)||'<span class="sub">–</span>'}</td>
   <td>${r.dauer_s?Math.floor(r.dauer_s/60)+":"+String(r.dauer_s%60).padStart(2,"0"):"–"}${r.recording_url?`<div class="sub"><a href="${esc(r.recording_url)}" target="_blank">Aufnahme</a></div>`:""}</td></tr>`}).join("")}

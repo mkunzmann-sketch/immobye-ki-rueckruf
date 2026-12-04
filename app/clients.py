@@ -43,6 +43,11 @@ class PropstackClient:
                 break
         return out
 
+    def inquiries_of(self, client_id: int, per: int = 50) -> list[dict]:
+        """Die letzten Objektanfragen eines Kontakts (neueste zuerst)."""
+        data = self._get("/activities", client_id=client_id, only_inquiries="true", order="desc", per=per, page=1)
+        return data.get("data", []) if isinstance(data, dict) else data
+
     def contact(self, client_id: int) -> dict:
         return self._get(f"/contacts/{client_id}")
 

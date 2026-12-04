@@ -119,6 +119,7 @@ def _kampagne_info() -> dict:
             "anruf_ab": settings.kampagne_anruf_ab, "min_score": settings.kampagne_min_score,
             "punkte_verteilung": bot.db.kampagne_verteilung(), "aussortiert_gruende": bot.db.kampagne_gruende(),
             "mail_fehler": bot.db.get_state("kampagne_mail_fehler") or "",
+            "einheit_felder_ohne_rendite": bot.db.get_state("einheit_felder") or "",
             "retell_kosten_usd_monat": round(bot.db.cost(monat) / 100, 2)}
 
 
@@ -355,6 +356,10 @@ def anrufe_json(x_admin_token: str | None = Header(default=None)):
         except ValueError:
             d["data"] = {}
         d["test"] = bool(d["test"])
+        k = bot.db.kampagne_row(d["client_id"]) if d.get("client_id") else None
+        d["punkte"] = k["score"] if k else None
+        d["auswahl"] = (k["grund"] or "") if k else ""
+        d["mail_am"] = (k["mail_at"] or "") if k else ""
         out.append(d)
     return {"anrufe": out}
 

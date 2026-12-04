@@ -37,6 +37,9 @@ class FakeAPIs:
     def propstack(self, req: httpx.Request):
         p = req.url.path.replace("/v1", "")
         if req.method == "GET" and p == "/activities":
+            cid = req.url.params.get("client_id")
+            if cid:
+                return httpx.Response(200, json={"data": getattr(self, "kontakt_anfragen", {}).get(int(cid), [])})
             return httpx.Response(200, json={"data": self.inquiries})
         if req.method == "GET" and p.startswith("/contacts/"):
             return httpx.Response(200, json=self.contacts[int(p.split("/")[-1])])
@@ -720,3 +723,54 @@ def test_ohne_snippet_bleibt_alter_ablauf_aber_beste_zuerst():
     assert bot.feed_campaign() == 2
     assert bot.db.kampagne_row(106)["status"] == "eingeplant"
     assert not apis.mails
+
+
+# ---------------------------------------------------------------------------
+# Auswahl nach bisherigen Anfragen: München, niedrige Rendite, Privatpersonen
+# ---------------------------------------------------------------------------
+from app.logic import anfragen_signale, einheit_in_muenchen, einheit_rendite  # noqa: E402
+
+
+def test_einheit_rendite_aus_feld_faktor_oder_miete():
+    assert einheit_rendite({"yield_actual": {"value": "3,2"}}) == pytest.approx(3.2)
+    assert einheit_rendite({"price_multiplier": 28}) == pytest.approx(100 / 28)
+    assert einheit_rendite({"price": {"value": 400000}, "rental_income": {"value": 14000}}) == pytest.approx(3.5)
+    assert einheit_rendite({"price": 400000, "rental_income": 1200}) == pytest.approx(3.6)   # Monatsmiete
+    assert einheit_rendite({"price": {"value": 400000}}) is None
+    assert einheit_in_muenchen({"city": "München"}) and einheit_in_muenchen({"zip_code": {"value": "80804"}})
+    assert not einheit_in_muenchen({"city": "Düsseldorf", "zip_code": "40213"})
+
+
+def test_signale_und_punkte_muenchen_und_niedrige_rendite():
+    now = datetime(2026, 12, 7, 9, 0, tzinfo=BER)
+    muc = {"city": "München", "marketing_type": "BUY", "price": 520000, "price_multiplier": 31}
+    dus = {"city": "Düsseldorf", "marketing_type": "BUY", "price": 300000, "yield_actual": 6.1}
+    miete = {"city": "München", "marketing_type": "RENT"}
+    s_muc = anfragen_signale([muc])
+    assert s_muc["muenchen"] and s_muc["min_rendite"] == pytest.approx(100 / 31) and s_muc["max_preis"] == 520000
+    assert not anfragen_signale([miete])["muenchen"]          # Mietanfragen zählen nicht
+    basis = _kontakt(1)
+    p_muc, warum = kampagne_score(basis, now, s_muc)
+    p_dus, _ = kampagne_score(basis, now, anfragen_signale([dus]))
+    p_ohne, _ = kampagne_score(basis, now, anfragen_signale([]))
+    assert p_muc == p_ohne + 60 and p_dus == p_ohne      # 6,1 % Rendite bringt keine Punkte
+    assert "München" in warum and "Rendite" in warum
+    p_firma, w = kampagne_score(_kontakt(2, company="Muster Invest GmbH"), now, s_muc)
+    assert p_firma == p_muc - 15 and "Firma" in w
+
+
+def test_bewertung_liest_anfragen_und_bewertet_bei_neuen_regeln_neu():
+    now = datetime(2026, 12, 7, 8, 0, tzinfo=BER)
+    bot, apis, _ = _mail_bot(now)
+    apis.units[900] = {"id": 900, "city": "München", "zip_code": "80804", "marketing_type": "BUY",
+                       "price": {"value": 480000}, "yield_actual": {"value": 3.1}}
+    apis.kontakt_anfragen = {101: [{"id": 1, "property_ids": [900]}]}
+    bot.score_campaign()
+    # 101 ist der älteste Kontakt, steht wegen der München-Anfrage aber ganz vorn
+    assert bot.db.kampagne_next(1)[0]["client_id"] == 101
+    assert "München" in bot.db.kampagne_row(101)["grund"]
+    bot.db.set_state("score_version", "alt")
+    apis.contacts[102]["is_company"] = True
+    bot.score_campaign()
+    assert bot.db.kampagne_row(102)["status"] == "aussortiert"
+    assert bot.db.kampagne_unbewertet_anzahl() == 0

@@ -219,6 +219,15 @@ class DB:
         else:
             self.x("UPDATE kampagne SET score=?, grund=? WHERE client_id=?", (score, grund[:300], client_id))
 
+    def kampagne_reset_scores(self) -> int:
+        """Alle noch offenen Kontakte neu bewerten lassen (nach geänderten Regeln)."""
+        with self.lock:
+            cur = self.conn.execute("UPDATE kampagne SET score=NULL, grund=NULL WHERE status='offen'")
+            n = cur.rowcount
+            cur = self.conn.execute(
+                "UPDATE kampagne SET status='offen', score=NULL, grund=NULL, note=NULL WHERE status='aussortiert'")
+            return n + cur.rowcount
+
     def kampagne_mark_mail(self, client_id: int, at: str) -> None:
         self.x("UPDATE kampagne SET status='mail', mail_at=? WHERE client_id=?", (at, client_id))
 

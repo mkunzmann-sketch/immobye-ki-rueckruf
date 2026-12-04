@@ -58,9 +58,15 @@ Jeder importierte Kontakt wird einmal aus Propstack gelesen und bewertet (läuft
 - **Aussortiert** (kein Anruf): archiviert, gesperrt, DSGVO widerrufen, Merkmal „KI: nicht anrufen“, Warnhinweis,
   Firmenkontakt, keine gültige Telefonnummer; mit Mail-Vorlauf zusätzlich: keine E-Mail-Adresse oder von E-Mails
   abgemeldet.
-- **Punkte 0–100** für alle anderen: letzter Kontakt (bis 35), wie neu der Kontakt ist (bis 25), Merkmal mit
-  „Kapitalanleger/Investor/Webinar“ im Namen (15), Bewertung in Propstack (bis 15), Mobilnummer (5), Anrede und
-  Nachname vorhanden (5).
+- **Punkte 0–100** für alle anderen. Gesucht sind Privatpersonen, die schon in München oder bei Objekten mit
+  niedriger Rendite angefragt haben. Dafür liest der Bot die bisherigen Objektanfragen des Kontakts:
+  Kaufanfrage in München/Umland (30), niedrigste angefragte Rendite bis 3,5 % (25), bis 4,5 % (18), bis 5,5 % (8),
+  sonst Anfrage auf eine Kapitalanlage (8), Preisrahmen ab 350.000 € (5), drei oder mehr Kaufanfragen (5).
+  Dazu: letzter Kontakt (bis 20), wie neu der Kontakt ist (bis 10), Merkmal mit „Kapitalanleger/Investor/Webinar“
+  (10), Bewertung in Propstack (bis 9), Mobilnummer (3), Anrede und Nachname (2). Kontakt mit Firmenname: −15.
+  Die Rendite kommt aus dem Rendite- oder Faktor-Feld des Objekts oder aus Jahresmiete und Kaufpreis.
+  Werden die Regeln geändert (`SCORE_VERSION` in `app/worker.py`), bewertet der Bot die Liste neu.
+- Die Anrufübersicht zeigt bei jedem Kampagnen-Anruf die Punkte und den Grund der Auswahl.
 - Angerufen wird in der Reihenfolge der Punkte, die besten zuerst. Mit `KAMPAGNE_MIN_SCORE` lässt sich eine
   Untergrenze setzen (Standard 0 = keine). Die Testseite `/admin` und `/health` zeigen die Punkteverteilung und
   die Gründe fürs Aussortieren.

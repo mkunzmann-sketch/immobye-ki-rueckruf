@@ -9,12 +9,13 @@ from .clients import PropstackClient, RetellClient
 from .config import Settings
 from .db import DB, iso, now_iso, parse_iso
 from .logic import (
-    SCHWABING, CallWindow, _hm, anrede, anrede_dativ, build_plan, classify_call, gespraechsart, kampagne_ausschluss,
-    kampagne_score, kontakt_email, next_attempt_at, pick_phone,
+    SCHWABING, CallWindow, _hm, anfragen_signale, anrede, anrede_dativ, build_plan, classify_call, einheit_rendite,
+    gespraechsart, kampagne_ausschluss, kampagne_score, kontakt_email, next_attempt_at, pick_phone,
 )
 
 log = logging.getLogger("rueckruf")
 
+SCORE_VERSION = "2"        # bei geänderten Bewertungsregeln hochzählen – dann wird die Liste neu bewertet
 STUCK_AFTER_MIN = 20       # danach wird bei Retell nachgefragt
 GIVE_UP_AFTER_MIN = 90     # danach gilt der Anruf als technisch gescheitert
 
@@ -53,6 +54,7 @@ class Bot:
         self.retell = retell
         self.clock = clock
         self.window = CallWindow(s.timezone, s.weekday_start, s.weekday_end, s.saturday_start, s.saturday_end)
+        self._einheiten: dict[int, dict] = {}   # Zwischenspeicher für die Bewertung
 
     # ------------------------------------------------------------------
     # 1) Neue Anfragen abholen
@@ -145,6 +147,10 @@ class Bot:
     def score_campaign(self) -> int:
         """Bewertet nach und nach alle offenen Kontakte: Wer gar nicht passt, wird aussortiert,
         alle anderen bekommen Punkte. Angerufen werden später die mit den meisten Punkten zuerst."""
+        if self.db.get_state("score_version") != SCORE_VERSION:
+            neu = self.db.kampagne_reset_scores()
+            self.db.set_state("score_version", SCORE_VERSION)
+            log.info("Kampagne: Bewertungsregeln geändert – %s Kontakte werden neu bewertet", neu)
         rows = self.db.kampagne_unbewertet(self.s.kampagne_bewerten_pro_lauf)
         now = self.clock()
         n = 0
@@ -165,10 +171,41 @@ class Bot:
             if grund:
                 self.db.kampagne_set_score(cid, 0, grund, aussortiert=True)
             else:
-                score, warum = kampagne_score(contact, now)
+                try:
+                    signale = self._anfragen_signale(cid)
+                except Exception as e:  # noqa: BLE001
+                    log.warning("Kampagne: Anfragen von Kontakt %s nicht lesbar: %s", cid, e)
+                    break
+                score, warum = kampagne_score(contact, now, signale)
                 self.db.kampagne_set_score(cid, score, warum)
             n += 1
         return n
+
+    def _einheit(self, property_id: int) -> dict:
+        if property_id not in self._einheiten:
+            try:
+                self._einheiten[property_id] = self.ps.unit(property_id)
+            except Exception as e:  # noqa: BLE001
+                if getattr(getattr(e, "response", None), "status_code", None) in (403, 404):
+                    self._einheiten[property_id] = {}   # gelöscht oder nicht freigegeben
+                else:
+                    raise
+            u = self._einheiten[property_id]
+            if u and not self.db.get_state("einheit_felder"):
+                # Einmal festhalten, welche Miet-/Rendite-Felder Propstack liefert (für /health)
+                treffer = sorted(k for k in u if any(w in k.lower() for w in ("rent", "yield", "rendite", "multipl", "income", "faktor")))
+                if treffer and einheit_rendite(u) is None:
+                    self.db.set_state("einheit_felder", ", ".join(treffer)[:500])
+        return self._einheiten[property_id]
+
+    def _anfragen_signale(self, client_id: int) -> dict:
+        """Liest die bisherigen Objektanfragen des Kontakts und wertet die angefragten Objekte aus."""
+        ids: list[int] = []
+        for a in self.ps.inquiries_of(client_id):
+            for pid in a.get("property_ids") or []:
+                if pid not in ids:
+                    ids.append(pid)
+        return anfragen_signale([self._einheit(pid) for pid in ids[:15]])
 
     def mail_campaign(self) -> int:
         """Schickt morgens die Kampagnen-Mail an das Tagespaket (die besten offenen Kontakte)."""

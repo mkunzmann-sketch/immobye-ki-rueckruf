@@ -434,25 +434,127 @@ def kampagne_ausschluss(contact: dict, *, sperr_gruppen: set[int], braucht_mail:
     return None
 
 
-def kampagne_score(contact: dict, now: datetime) -> tuple[int, str]:
-    """Punkte 0–100: je höher, desto eher lohnt der Anruf. Dazu eine kurze Begründung."""
+def _wert(unit: dict, key: str):
+    """Feldwert einer Propstack-Einheit – mit new=1 stecken Werte in {"value": ...}."""
+    v = unit.get(key)
+    if isinstance(v, dict):
+        v = v.get("value")
+    return v
+
+
+def _zahl(v) -> float | None:
+    if v in (None, "", False):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    t = str(v).replace("€", "").replace("%", "").replace(" ", "")
+    if "," in t:
+        t = t.replace(".", "").replace(",", ".")
+    try:
+        return float(t)
+    except ValueError:
+        return None
+
+
+_RENDITE_FELDER = ("yield_actual", "yield_target", "yield", "rendite", "return_on_investment")
+_FAKTOR_FELDER = ("price_multiplier", "purchase_price_multiplier", "multiplier", "faktor")
+_JAHRESMIETE_FELDER = ("rental_income", "rental_income_actual", "rental_income_target", "net_rental_income",
+                       "rent_income", "annual_rent", "jahresnettomiete")
+MUENCHEN_PLZ = ("80", "81", "82", "85")   # München und direktes Umland
+
+
+def einheit_rendite(unit: dict) -> float | None:
+    """Mietrendite in Prozent, soweit sie sich aus der Einheit ablesen oder errechnen lässt."""
+    for k in _RENDITE_FELDER:
+        r = _zahl(_wert(unit, k))
+        if r and 0 < r < 25:
+            return r
+    for k in _FAKTOR_FELDER:
+        f = _zahl(_wert(unit, k))
+        if f and 5 < f < 80:
+            return 100 / f
+    preis = _zahl(_wert(unit, "price")) or _zahl(_wert(unit, "purchase_price"))
+    if preis and preis > 20000:
+        for k in _JAHRESMIETE_FELDER:
+            miete = _zahl(_wert(unit, k))
+            if miete and miete > 0:
+                r = miete / preis * 100
+                if r < 1.5:      # Monatsmiete statt Jahresmiete eingetragen
+                    r *= 12
+                if 0.5 < r < 25:
+                    return r
+    return None
+
+
+def einheit_in_muenchen(unit: dict) -> bool:
+    ort = f"{_wert(unit, 'city') or ''} {_wert(unit, 'region') or ''}".lower()
+    plz = str(_wert(unit, "zip_code") or "").strip()
+    return "münchen" in ort or "muenchen" in ort or "munich" in ort or (len(plz) == 5 and plz[:2] in MUENCHEN_PLZ)
+
+
+def einheit_ist_kauf(unit: dict) -> bool:
+    return str(_wert(unit, "marketing_type") or "").upper() != "RENT"
+
+
+def anfragen_signale(einheiten: list[dict]) -> dict:
+    """Was die bisherigen Objektanfragen eines Kontakts über ihn verraten."""
+    kauf = [u for u in einheiten if u and einheit_ist_kauf(u)]
+    renditen = [r for r in (einheit_rendite(u) for u in kauf) if r is not None]
+    preise = [p for p in (_zahl(_wert(u, "price")) for u in kauf) if p]
+    anlage = [u for u in kauf if "invest" in f"{_wert(u, 'rs_type') or ''} {_wert(u, 'object_type') or ''} "
+                                             f"{_wert(u, 'rs_category') or ''}".lower() or einheit_rendite(u) is not None]
+    return {
+        "anfragen": len(einheiten), "kaufanfragen": len(kauf), "anlage": len(anlage),
+        "muenchen": any(einheit_in_muenchen(u) for u in kauf),
+        "min_rendite": min(renditen) if renditen else None,
+        "max_preis": max(preise) if preise else None,
+    }
+
+
+def kampagne_score(contact: dict, now: datetime, signale: dict | None = None) -> tuple[int, str]:
+    """Punkte 0–100: je höher, desto eher lohnt der Anruf. Dazu eine kurze Begründung.
+
+    Gesucht sind Privatpersonen, die schon einmal in München oder bei Objekten mit niedriger Rendite
+    angefragt haben – wer 3 % Rendite akzeptiert, schreckt vor Schwabing nicht zurück."""
     punkte, gruende = 0, []
+    s = signale or {}
+    if s.get("muenchen"):
+        punkte += 30
+        gruende.append("Anfrage in München")
+    r = s.get("min_rendite")
+    if r is not None:
+        p = 25 if r <= 3.5 else 18 if r <= 4.5 else 8 if r <= 5.5 else 0
+        punkte += p
+        gruende.append(f"Anfrage bei {r:.1f} % Rendite".replace(".", ","))
+    elif s.get("anlage"):
+        punkte += 8
+        gruende.append("Anfrage Kapitalanlage")
+    if (s.get("max_preis") or 0) >= 350000:
+        punkte += 5
+        gruende.append("Preisrahmen ab 350.000 €")
+    if s.get("kaufanfragen", 0) >= 3:
+        punkte += 5
+        gruende.append(f"{s['kaufanfragen']} Kaufanfragen")
+    # Privatperson ohne Firmenbezug bevorzugt
+    if str(contact.get("company") or "").strip():
+        punkte -= 15
+        gruende.append("mit Firma")
     # Letzter echter Kontakt (höchstens 35 Punkte)
     m = _monate_her(_datum(contact.get("last_contact_at")), now)
     if m is not None:
-        p = 35 if m <= 6 else 28 if m <= 12 else 18 if m <= 24 else 8 if m <= 36 else 0
+        p = 20 if m <= 6 else 16 if m <= 12 else 10 if m <= 24 else 5 if m <= 36 else 0
         punkte += p
         gruende.append(f"letzter Kontakt vor {int(m)} Mon.")
     # Wie neu der Kontakt ist (höchstens 25 Punkte)
     m = _monate_her(_datum(contact.get("created_at")), now)
     if m is not None:
-        p = 25 if m <= 6 else 20 if m <= 12 else 12 if m <= 24 else 6 if m <= 48 else 0
+        p = 10 if m <= 6 else 8 if m <= 12 else 5 if m <= 24 else 2 if m <= 48 else 0
         punkte += p
         gruende.append(f"angelegt vor {int(m)} Mon.")
     # Merkmale, die auf Kapitalanleger hindeuten (15 Punkte)
     namen = " ".join(str(g.get("name") or "").lower() for g in contact.get("groups") or [] if isinstance(g, dict))
     if any(w in namen for w in _ANLEGER_WORTE):
-        punkte += 15
+        punkte += 10
         gruende.append("Merkmal Kapitalanleger")
     # Bewertung in Propstack (höchstens 15 Punkte)
     try:
@@ -460,15 +562,15 @@ def kampagne_score(contact: dict, now: datetime) -> tuple[int, str]:
     except (TypeError, ValueError):
         rating = 0
     if rating > 0:
-        punkte += min(rating, 3) * 5
+        punkte += min(rating, 3) * 3
         gruende.append(f"Bewertung {rating}")
     # Mobil erreichbar und mit Namen ansprechbar (je 5 Punkte)
     if normalize_phone(contact.get("home_cell")) or normalize_phone(contact.get("office_cell")):
-        punkte += 5
+        punkte += 3
         gruende.append("Mobilnummer")
     if (contact.get("last_name") or "").strip() and contact.get("salutation") in ("mr", "ms", "mrs"):
-        punkte += 5
-    return min(punkte, 100), ", ".join(gruende) or "keine Anhaltspunkte"
+        punkte += 2
+    return max(0, min(punkte, 100)), ", ".join(gruende) or "keine Anhaltspunkte"
 
 
 def next_attempt_at(now: datetime, attempts_done: int, delays_min: list[int], window: CallWindow) -> datetime:
