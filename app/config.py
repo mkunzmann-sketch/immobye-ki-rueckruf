@@ -96,10 +96,10 @@ class Settings:
     # Wartezeit vor Versuch 2 und 3 (Minuten)
     retry_delays_min: list[int] = field(default_factory=lambda: [int(x) for x in (_list("RETRY_DELAYS_MIN") or ["120", "1440"])])
     # Anrufzeiten: Mo-Fr und Sa (HH:MM), Sonntag und NRW-Feiertage nie
-    weekday_start: str = field(default_factory=lambda: os.getenv("CALL_WEEKDAY_START", "09:00"))
+    weekday_start: str = field(default_factory=lambda: os.getenv("CALL_WEEKDAY_START", "17:30"))
     weekday_end: str = field(default_factory=lambda: os.getenv("CALL_WEEKDAY_END", "19:00"))
-    saturday_start: str = field(default_factory=lambda: os.getenv("CALL_SATURDAY_START", "10:00"))
-    saturday_end: str = field(default_factory=lambda: os.getenv("CALL_SATURDAY_END", "14:00"))
+    saturday_start: str = field(default_factory=lambda: os.getenv("CALL_SATURDAY_START", "00:00"))
+    saturday_end: str = field(default_factory=lambda: os.getenv("CALL_SATURDAY_END", "00:00"))
 
     # Speicherort der Datenbank (bei Render auf der Festplatte /var/data)
     db_path: str = field(default_factory=lambda: os.getenv("DB_PATH", "data/rueckruf.sqlite3"))

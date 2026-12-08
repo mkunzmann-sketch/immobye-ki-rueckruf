@@ -142,6 +142,11 @@ class RetellClient:
         r.raise_for_status()
         return r.json()
 
+    def delete_call(self, call_id: str) -> None:
+        """Löscht Aufnahme, Mitschrift und Daten eines Anrufs bei Retell."""
+        r = self.http.delete(f"/v2/delete-call/{call_id}")
+        r.raise_for_status()
+
     def get_agent(self, agent_id: str) -> dict:
         r = self.http.get(f"/get-agent/{agent_id}")
         r.raise_for_status()

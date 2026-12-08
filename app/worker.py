@@ -452,6 +452,11 @@ class Bot:
                 pass
         res = classify_call(call)
         log.info("Auftrag %s: Call %s -> %s %s", job["id"], call_id, res.kind, res.ergebnis or res.reason)
+        if (res.data or {}).get("aufzeichnung_abgelehnt") is True:
+            call = self._aufnahme_loeschen(call)
+            res.summary = "Aufzeichnung abgelehnt – Aufnahme gelöscht. Bitte persönlich zurückrufen."
+            if res.kind == "talked" and res.ergebnis in ("unklar", "qualifiziert", "interesse_ohne_termin"):
+                res.ergebnis = "rueckruf_gewuenscht"
         self._log(call, job, res)
         if res.kind == "retry":
             return self._after_failed_attempt(job, final_ergebnis="nicht_erreicht")
@@ -461,6 +466,17 @@ class Bot:
         if res.kind == "invalid":
             return self._finish(job, "nummer_ungueltig", extra="Die hinterlegte Nummer ist nicht erreichbar/ungültig.")
         return self._finish(job, res.ergebnis, data=res.data, summary=res.summary)
+
+    def _aufnahme_loeschen(self, call: dict) -> dict:
+        """Die Person wollte keine Aufzeichnung: Aufnahme bei Retell löschen und nirgends verlinken."""
+        ohne = {k: v for k, v in call.items() if k not in ("recording_url", "transcript", "transcript_object")}
+        try:
+            if self.retell and call.get("call_id"):
+                self.retell.delete_call(call["call_id"])
+        except Exception:  # noqa: BLE001
+            log.exception("Aufnahme von Anruf %s konnte bei Retell nicht gelöscht werden", call.get("call_id"))
+            self.db.set_state("aufnahme_loeschen_fehler", f"{iso(self.clock())}: Anruf {call.get('call_id')}")
+        return ohne
 
     def _log(self, call: dict, job, res, test: bool = False) -> None:
         """Jeden beendeten Anruf für die Übersichtsseite festhalten (Fehler hier stören den Ablauf nie)."""

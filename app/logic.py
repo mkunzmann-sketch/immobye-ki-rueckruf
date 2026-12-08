@@ -97,10 +97,12 @@ class CallWindow:
             return None
         wd = d.weekday()
         if wd < 5:
-            return _hm(self.weekday_start), _hm(self.weekday_end)
-        if wd == 5:
-            return _hm(self.saturday_start), _hm(self.saturday_end)
-        return None
+            b = _hm(self.weekday_start), _hm(self.weekday_end)
+        elif wd == 5:
+            b = _hm(self.saturday_start), _hm(self.saturday_end)
+        else:
+            return None
+        return b if b[0] < b[1] else None   # gleiche Start- und Endzeit = an diesem Tag keine Anrufe
 
     def is_open(self, when: datetime) -> bool:
         local = when.astimezone(self.zone)

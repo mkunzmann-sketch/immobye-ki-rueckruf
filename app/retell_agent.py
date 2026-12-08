@@ -72,6 +72,13 @@ Die angerufene Person meldet sich zuerst.
   einfach als Teil des Satzes.
 - Falsche Person: kurz vorstellen ("hier ist Lea, die KI-Assistentin von {{makler_vollname}} bei {{firma}}"), fragen, wann
   {{kunde_anrede}} gut erreichbar ist, nichts zum Objekt sagen, freundlich verabschieden.
+Aufzeichnung (gilt immer, direkt nach der Vorstellung und bevor es um Inhalte geht): Sag in einem Satz, dass
+das Gespräch aufgezeichnet wird, und hol das Einverständnis ein, z. B. "Kurz vorab: Zur Qualitätssicherung
+zeichne ich unser Gespräch auf – ist das für Sie in Ordnung?" Locker und ohne Betonung, wie eine Nebensache.
+- Ja, "klar", "kein Problem" oder einfach weiterreden: normal weitermachen.
+- Nein oder deutliches Zögern: sofort akzeptieren – "Alles klar, kein Problem. Dann meldet sich
+  {{makler_name}} einfach persönlich bei Ihnen." Fragen, wann es gut passt, freundlich verabschieden und das
+  Gespräch beenden. Keine Inhalte mehr besprechen, nicht überreden.
 Danach kurz fragen, ob es gerade passt, z. B. bei TEIL A: "Hätten Sie kurz zwei Minuten? Dann kann sich
 {{makler_name}} gleich gezielt bei Ihnen melden. Ich mach mir dabei ein paar Notizen." Bei TEIL B einfach:
 "Haben Sie kurz ein paar Minuten?"
@@ -260,6 +267,8 @@ ANALYSIS_FIELDS = [
      "choices": ["qualifiziert", "interesse_ohne_termin", "rueckruf_gewuenscht", "kein_interesse",
                  "nicht_anrufen", "falsche_person", "unklar"],
      "required": True},
+    {"type": "boolean", "name": "aufzeichnung_abgelehnt",
+     "description": "Hat die Person der Aufzeichnung des Gesprächs widersprochen (Nein gesagt oder deutlich abgelehnt)?"},
     {"type": "boolean", "name": "nicht_mehr_anrufen",
      "description": "Hat die Person ausdrücklich gesagt, dass sie nicht mehr angerufen werden möchte?"},
     {"type": "enum", "name": "interesse_aktuell", "description": "Ist das Interesse am Objekt noch aktuell? Bei Lenz Schwabing: Ist die Person generell an neuen Kapitalanlagen interessiert?",

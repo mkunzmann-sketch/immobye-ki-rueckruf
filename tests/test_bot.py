@@ -61,6 +61,9 @@ class FakeAPIs:
         return httpx.Response(404)
 
     def retell(self, req: httpx.Request):
+        if req.method == "DELETE" and req.url.path.startswith("/v2/delete-call/"):
+            self.geloescht = getattr(self, "geloescht", []) + [req.url.path.split("/")[-1]]
+            return httpx.Response(204)
         if req.url.path == "/v2/create-phone-call":
             self.call_counter += 1
             self.calls.append(json.loads(req.content))
@@ -80,6 +83,7 @@ def make_bot(now, mode="live", **kw):
     s.inquiry_delay_min = 5
     s.default_broker_id = 0
     s.kampagne_mail_snippet_id = 0
+    s.weekday_start, s.weekday_end, s.saturday_start, s.saturday_end = "09:00", "19:00", "10:00", "14:00"
     s.anfrage_rueckrufe = True
     s.kampagne_min_score = 0
     clock = {"now": now}
@@ -815,3 +819,33 @@ def test_live_ohne_anfrage_rueckrufe_ruft_nur_kampagne_an():
     apis.inquiries = [{"id": 501, "client_ids": [1], "property_ids": [10], "created_at": MON10.isoformat()}]
     assert bot.poll_inquiries() == 0
     assert not bot.db.job_exists(501)
+
+
+def test_standard_anruffenster_nur_werktags_1730_bis_1900():
+    s = Settings()
+    w = CallWindow(s.timezone, s.weekday_start, s.weekday_end, s.saturday_start, s.saturday_end)
+    assert not w.is_open(datetime(2026, 12, 9, 9, 0, tzinfo=BER))      # Mittwochmorgen
+    assert not w.is_open(datetime(2026, 12, 9, 17, 29, tzinfo=BER))
+    assert w.is_open(datetime(2026, 12, 9, 17, 30, tzinfo=BER))
+    assert w.is_open(datetime(2026, 12, 9, 18, 59, tzinfo=BER))
+    assert not w.is_open(datetime(2026, 12, 9, 19, 0, tzinfo=BER))
+    assert not w.is_open(datetime(2026, 12, 9, 23, 0, tzinfo=BER))     # nie nachts
+    assert not w.is_open(datetime(2026, 12, 12, 11, 0, tzinfo=BER))    # Samstag
+    assert not w.is_open(datetime(2026, 12, 13, 18, 0, tzinfo=BER))    # Sonntag
+    # Freitag 19:05 -> nächster Anruf Montag 17:30
+    assert w.next_open(datetime(2026, 12, 11, 19, 5, tzinfo=BER)) == datetime(2026, 12, 14, 17, 30, tzinfo=BER)
+
+
+def test_aufzeichnung_abgelehnt_loescht_aufnahme_und_legt_rueckruf_an():
+    bot, apis, clock = make_bot(MON10)
+    bot.db.set_state("last_poll", (MON10 - timedelta(minutes=20)).isoformat())
+    apis.inquiries = [{"id": 601, "client_ids": [1], "property_ids": [10], "created_at": (MON10 - timedelta(minutes=10)).isoformat()}]
+    bot.poll_inquiries()
+    bot.tick()
+    job = [j for j in bot.db.recent_jobs() if j["status"] == "calling"][0]
+    payload = call_payload("call1", job["id"], data={"ergebnis": "unklar", "aufzeichnung_abgelehnt": True})
+    payload["recording_url"] = "https://example.com/aufnahme.wav"
+    assert bot.handle_call(payload) == "rueckruf_gewuenscht"
+    assert apis.geloescht == ["call1"]
+    zeile = bot.db.calls(5)[0]
+    assert zeile["recording_url"] == "" and "Aufzeichnung abgelehnt" in zeile["summary"]

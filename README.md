@@ -90,6 +90,14 @@ Im Modus `live` ruft der Bot neue Objektanfragen nur zurück, wenn `ANFRAGE_RUEC
 Ohne diese Einstellung läuft live ausschließlich die Kampagne. Der Mail-Vorlauf ist aus, solange
 `KAMPAGNE_MAIL_SNIPPET_ID` nicht gesetzt ist (Textbaustein-ID 1173297).
 
+### Anrufzeiten und Aufzeichnung
+
+- Angerufen wird nur montags bis freitags von 17:30 bis 19:00 Uhr (`CALL_WEEKDAY_START`/`CALL_WEEKDAY_END`),
+  nie an Feiertagen (NRW). Samstag ist aus: gleiche Start- und Endzeit bedeutet „an diesem Tag keine Anrufe“.
+- Lea sagt zu Beginn, dass das Gespräch aufgezeichnet wird, und fragt nach dem Einverständnis. Lehnt die Person ab,
+  beendet Lea das Gespräch, der Bot löscht den Anruf bei Retell (`DELETE /v2/delete-call/{id}`), verlinkt keine
+  Aufnahme und legt eine Rückruf-Aufgabe für den Makler an.
+
 ### Kostenbremse
 
 Nach `KAMPAGNE_BUDGET_USD` (Standard 100 $) Retell-Kosten für Kampagnen-Anrufe gehen keine neuen Tagespakete mehr
