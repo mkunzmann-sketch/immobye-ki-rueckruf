@@ -119,6 +119,9 @@ def _kampagne_info() -> dict:
             "anruf_ab": settings.kampagne_anruf_ab, "min_score": settings.kampagne_min_score,
             "punkte_verteilung": bot.db.kampagne_verteilung(), "aussortiert_gruende": bot.db.kampagne_gruende(),
             "mail_fehler": bot.db.get_state("kampagne_mail_fehler") or "",
+            "budget_usd": settings.kampagne_budget_usd,
+            "kampagne_kosten_usd": round(bot.kampagne_kosten_cent() / 100, 2),
+            "pause_grund": bot.db.get_state("kampagne_pause_grund") or "",
             "einheit_felder_ohne_rendite": bot.db.get_state("einheit_felder") or "",
             "retell_kosten_usd_monat": round(bot.db.cost(monat) / 100, 2)}
 
@@ -337,6 +340,10 @@ def _admin_page(meldung: str = "") -> HTMLResponse:
         ktext += " · Aussortiert: " + ", ".join(f"{g}: {n}" for g, n in k["aussortiert_gruende"].items())
     if k.get("mail_fehler"):
         ktext += f" · ACHTUNG: {k['mail_fehler']}"
+    if k.get("budget_usd"):
+        ktext += f" · Kampagnen-Kosten bisher {k.get('kampagne_kosten_usd', 0)} $ (Pause nach je {k['budget_usd']} $)"
+    if k.get("pause_grund"):
+        ktext += f" · {k['pause_grund']}"
     return HTMLResponse(ADMIN_PAGE.replace("{optionen}", opts).replace("{meldung}", msg).replace("{kampagne}", html.escape(ktext)))
 
 

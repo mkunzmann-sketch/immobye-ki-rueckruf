@@ -84,6 +84,12 @@ Schlägt der Mailversand fehl (z. B. fehlendes Recht), stoppt der Versand, kein 
 Testseite zeigt den Fehler. Im Testmodus gehen Mails nur an Kontakte, deren Nummer in `TEST_NUMBERS` steht.
 Ohne `KAMPAGNE_MAIL_SNIPPET_ID` ruft Lea wie bisher direkt an (ohne Mail), aber ebenfalls die besten zuerst.
 
+### Kostenbremse
+
+Nach `KAMPAGNE_BUDGET_USD` (Standard 100 $) Retell-Kosten für Kampagnen-Anrufe gehen keine neuen Tagespakete mehr
+raus. Wer seine Mail schon bekommen hat, wird noch angerufen, danach pausiert die Kampagne von selbst. Ein Klick auf
+„Kampagne starten“ gibt denselben Betrag erneut frei. Die Testseite zeigt die bisherigen Kampagnen-Kosten.
+
 ## Betriebsarten (`MODE`)
 
 - `dry` – holt Anfragen und protokolliert, ruft niemanden an, schreibt nichts nach Propstack.

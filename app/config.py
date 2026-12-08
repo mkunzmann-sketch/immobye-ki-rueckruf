@@ -73,6 +73,9 @@ class Settings:
     kampagne_mail_snippet_id: int = field(default_factory=lambda: _int("KAMPAGNE_MAIL_SNIPPET_ID", 1173297))
     kampagne_mail_zeit: str = field(default_factory=lambda: os.getenv("KAMPAGNE_MAIL_ZEIT", "09:00"))
     kampagne_anruf_ab: str = field(default_factory=lambda: os.getenv("KAMPAGNE_ANRUF_AB", "15:00"))
+    # Kostenbremse: Nach so vielen Dollar Retell-Kosten für Kampagnen-Anrufe pausiert die Kampagne von selbst.
+    # Jeder Klick auf „Kampagne starten“ gibt denselben Betrag erneut frei. 0 = keine Bremse.
+    kampagne_budget_usd: int = field(default_factory=lambda: _int("KAMPAGNE_BUDGET_USD", 100))
     # Wurde die Kampagnen-Mail schon verschickt? Dann erwähnt Lea sie im Gespräch ("ja"/"nein")
     kampagne_mail: str = field(default_factory=lambda: os.getenv("KAMPAGNE_MAIL_VERSCHICKT", "nein").strip().lower())
 

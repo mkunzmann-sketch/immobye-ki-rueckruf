@@ -776,3 +776,32 @@ def test_bewertung_liest_anfragen_und_bewertet_bei_neuen_regeln_neu():
     bot.score_campaign()
     assert bot.db.kampagne_row(102)["status"] == "aussortiert"
     assert bot.db.kampagne_unbewertet_anzahl() == 0
+
+
+def test_budget_pausiert_kampagne_nach_100_dollar_und_start_gibt_neu_frei():
+    now = datetime(2026, 12, 7, 9, 5, tzinfo=BER)
+    bot, apis, clock = _mail_bot(now)
+    bot.s.kampagne_budget_usd = 100
+    bot.set_kampagne_aktiv(True)
+    bot.score_campaign()
+    assert bot.mail_campaign() == 3
+    clock["now"] = datetime(2026, 12, 7, 15, 5, tzinfo=BER)
+    bot.feed_campaign()
+    bot.tick()
+    job = [j for j in bot.db.recent_jobs() if j["status"] == "calling"][0]
+    payload = call_payload("call1", job["id"], data={"ergebnis": "kein_interesse"})
+    payload["call_cost"] = {"combined_cost": 10050}          # 100,50 $ in Cent
+    bot.handle_call(payload)
+    assert bot.budget_erreicht()
+    clock["now"] = datetime(2026, 12, 8, 9, 5, tzinfo=BER)
+    assert bot.mail_campaign() == 0                         # kein neues Tagespaket
+    assert bot.kampagne_aktiv()                             # wer seine Mail hat, wird noch angerufen
+    for _ in range(6):
+        bot.feed_campaign()
+        for j in bot.db.recent_jobs():
+            if j["status"] in ("pending", "calling"):
+                bot.db.update_job(j["id"], status="done", outcome="kein_interesse")
+    assert not bot.kampagne_aktiv()
+    assert "Budget" in bot.db.get_state("kampagne_pause_grund")
+    bot.set_kampagne_aktiv(True)                            # Marco startet neu: weitere 100 $
+    assert not bot.budget_erreicht() and bot.mail_campaign() == 3

@@ -135,6 +135,25 @@ class Bot:
 
     def set_kampagne_aktiv(self, aktiv: bool) -> None:
         self.db.set_state("kampagne_aktiv", "1" if aktiv else "0")
+        if aktiv:
+            # Jeder Start gibt das Budget neu frei
+            self.db.set_state("kampagne_budget_bis", str(self.kampagne_kosten_cent() + self.s.kampagne_budget_usd * 100))
+            self.db.set_state("kampagne_pause_grund", "")
+
+    def kampagne_kosten_cent(self) -> float:
+        return float(self.db.get_state("kosten_cent_kampagne") or 0)
+
+    def budget_erreicht(self) -> bool:
+        if self.s.kampagne_budget_usd <= 0:
+            return False
+        grenze = float(self.db.get_state("kampagne_budget_bis") or self.s.kampagne_budget_usd * 100)
+        return self.kampagne_kosten_cent() >= grenze
+
+    def _budget_pause(self) -> None:
+        self.db.set_state("kampagne_aktiv", "0")
+        self.db.set_state("kampagne_pause_grund",
+                          f"Budget von {self.s.kampagne_budget_usd} $ erreicht – Kampagne pausiert, weiter mit „Kampagne starten“")
+        log.info("Kampagne: Budget erreicht – pausiert")
 
     def _tagesbeginn(self, now: datetime) -> datetime:
         local = now.astimezone(self.window.zone)
@@ -211,6 +230,8 @@ class Bot:
         """Schickt morgens die Kampagnen-Mail an das Tagespaket (die besten offenen Kontakte)."""
         if not self.kampagne_aktiv() or not self.mail_vorlauf() or self.s.dry:
             return 0
+        if self.budget_erreicht():
+            return 0  # keine neuen Tagespakete mehr; wer seine Mail schon hat, wird noch angerufen
         now = self.clock()
         local = now.astimezone(self.window.zone)
         if not self.window._bounds(local.date()):
@@ -280,7 +301,14 @@ class Bot:
         if self.mail_vorlauf():
             # Das Tageslimit gilt für die Mails; angerufen wird, wer seine Mail schon hat.
             frei = self.s.kampagne_puffer - self.db.kampagne_open_jobs()
-            kandidaten = [r for r in self.db.kampagne_mail_wartend(max(frei, 0) * 4 + 50) if self._anruf_reif(r, now)]
+            wartend = self.db.kampagne_mail_wartend(max(frei, 0) * 4 + 50)
+            kandidaten = [r for r in wartend if self._anruf_reif(r, now)]
+            if self.budget_erreicht() and not wartend and not self.db.kampagne_open_jobs():
+                self._budget_pause()
+                return 0
+        elif self.budget_erreicht():
+            self._budget_pause()
+            return 0
         else:
             heute = self.db.kampagne_planned_since(iso(self._tagesbeginn(now)))
             frei = min(self.s.kampagne_tageslimit - heute, self.s.kampagne_puffer - self.db.kampagne_open_jobs())
@@ -412,6 +440,12 @@ class Bot:
         if job["status"] != "calling" or job["last_call_id"] != call_id:
             return "veraltet"
 
+        if job["activity_id"] is None and _art(job) == SCHWABING:
+            try:
+                kosten = float(((call.get("call_cost") or {}).get("combined_cost")) or 0)
+                self.db.set_state("kosten_cent_kampagne", str(self.kampagne_kosten_cent() + kosten))
+            except (TypeError, ValueError):
+                pass
         res = classify_call(call)
         log.info("Auftrag %s: Call %s -> %s %s", job["id"], call_id, res.kind, res.ergebnis or res.reason)
         self._log(call, job, res)
