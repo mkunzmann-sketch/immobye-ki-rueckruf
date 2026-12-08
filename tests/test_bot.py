@@ -79,6 +79,8 @@ def make_bot(now, mode="live", **kw):
     s.test_numbers = kw.get("test_numbers", [])
     s.inquiry_delay_min = 5
     s.default_broker_id = 0
+    s.kampagne_mail_snippet_id = 0
+    s.kampagne_min_score = 0
     clock = {"now": now}
     ps = PropstackClient("x", "https://api.propstack.de/v1", dry=(mode == "dry"),
                          transport=httpx.MockTransport(apis.propstack))
