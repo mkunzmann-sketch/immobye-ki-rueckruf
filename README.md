@@ -84,6 +84,12 @@ Schlägt der Mailversand fehl (z. B. fehlendes Recht), stoppt der Versand, kein 
 Testseite zeigt den Fehler. Im Testmodus gehen Mails nur an Kontakte, deren Nummer in `TEST_NUMBERS` steht.
 Ohne `KAMPAGNE_MAIL_SNIPPET_ID` ruft Lea wie bisher direkt an (ohne Mail), aber ebenfalls die besten zuerst.
 
+### Live nur mit Kampagne
+
+Im Modus `live` ruft der Bot neue Objektanfragen nur zurück, wenn `ANFRAGE_RUECKRUFE=ja` gesetzt ist.
+Ohne diese Einstellung läuft live ausschließlich die Kampagne. Der Mail-Vorlauf ist aus, solange
+`KAMPAGNE_MAIL_SNIPPET_ID` nicht gesetzt ist (Textbaustein-ID 1173297).
+
 ### Kostenbremse
 
 Nach `KAMPAGNE_BUDGET_USD` (Standard 100 $) Retell-Kosten für Kampagnen-Anrufe gehen keine neuen Tagespakete mehr

@@ -67,6 +67,10 @@ class Bot:
             self.db.set_state("last_poll", iso(now))
             log.info("Erster Start – Anfragen ab jetzt werden bearbeitet.")
             return 0
+        if self.s.mode == "live" and not self.s.anfrage_rueckrufe:
+            # Live läuft vorerst nur die Kampagne; Anfragen aus dieser Zeit werden später nicht nachgeholt
+            self.db.set_state("last_poll", iso(now))
+            return 0
         since = last - timedelta(minutes=10)  # Überlappung, Duplikate fängt die DB ab
         items = self.ps.inquiries_since(since)
         n = 0

@@ -68,9 +68,10 @@ class Settings:
     # Wie viele Kontakte pro Durchlauf (alle 30 Sek.) bewertet werden
     kampagne_bewerten_pro_lauf: int = field(default_factory=lambda: _int("KAMPAGNE_BEWERTEN_PRO_LAUF", 15))
     # Mail-Vorlauf: Propstack-Textbaustein, der morgens an das Tagespaket geht (0 = kein Mail-Vorlauf).
-    # 1173297 = „450 Lenz Schwabing Kampagne (KI-Anruf Lea)“
+    # Textbaustein „450 Lenz Schwabing Kampagne (KI-Anruf Lea)“ hat die ID 1173297. Seit 08.12.2026 aus:
+    # Start ohne Mail, bis ein Absender-Postfach in Propstack feststeht.
     # Lea ruft diese Kontakte erst ab KAMPAGNE_ANRUF_AB an.
-    kampagne_mail_snippet_id: int = field(default_factory=lambda: _int("KAMPAGNE_MAIL_SNIPPET_ID", 1173297))
+    kampagne_mail_snippet_id: int = field(default_factory=lambda: _int("KAMPAGNE_MAIL_SNIPPET_ID", 0))
     kampagne_mail_zeit: str = field(default_factory=lambda: os.getenv("KAMPAGNE_MAIL_ZEIT", "09:00"))
     kampagne_anruf_ab: str = field(default_factory=lambda: os.getenv("KAMPAGNE_ANRUF_AB", "15:00"))
     # Kostenbremse: Nach so vielen Dollar Retell-Kosten für Kampagnen-Anrufe pausiert die Kampagne von selbst.
@@ -87,6 +88,8 @@ class Settings:
     poll_interval_sec: int = field(default_factory=lambda: _int("POLL_INTERVAL_SEC", 180))
     tick_interval_sec: int = field(default_factory=lambda: _int("TICK_INTERVAL_SEC", 30))
     inquiry_delay_min: int = field(default_factory=lambda: _int("INQUIRY_DELAY_MIN", 5))
+    # Im Live-Betrieb auch neue Objektanfragen zurückrufen? "nein" = live läuft nur die Kampagne.
+    anfrage_rueckrufe: bool = field(default_factory=lambda: os.getenv("ANFRAGE_RUECKRUFE", "nein").lower() in ("ja", "1", "true"))
     max_inquiry_age_hours: int = field(default_factory=lambda: _int("MAX_INQUIRY_AGE_HOURS", 48))
     max_attempts: int = field(default_factory=lambda: _int("MAX_ATTEMPTS", 3))
     max_parallel_calls: int = field(default_factory=lambda: _int("MAX_PARALLEL_CALLS", 1))

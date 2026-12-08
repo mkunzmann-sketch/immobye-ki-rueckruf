@@ -80,6 +80,7 @@ def make_bot(now, mode="live", **kw):
     s.inquiry_delay_min = 5
     s.default_broker_id = 0
     s.kampagne_mail_snippet_id = 0
+    s.anfrage_rueckrufe = True
     s.kampagne_min_score = 0
     clock = {"now": now}
     ps = PropstackClient("x", "https://api.propstack.de/v1", dry=(mode == "dry"),
@@ -805,3 +806,12 @@ def test_budget_pausiert_kampagne_nach_100_dollar_und_start_gibt_neu_frei():
     assert "Budget" in bot.db.get_state("kampagne_pause_grund")
     bot.set_kampagne_aktiv(True)                            # Marco startet neu: weitere 100 $
     assert not bot.budget_erreicht() and bot.mail_campaign() == 3
+
+
+def test_live_ohne_anfrage_rueckrufe_ruft_nur_kampagne_an():
+    bot, apis, clock = make_bot(MON10)
+    bot.s.anfrage_rueckrufe = False
+    bot.db.set_state("last_poll", (MON10 - timedelta(minutes=5)).isoformat())
+    apis.inquiries = [{"id": 501, "client_ids": [1], "property_ids": [10], "created_at": MON10.isoformat()}]
+    assert bot.poll_inquiries() == 0
+    assert not bot.db.job_exists(501)
