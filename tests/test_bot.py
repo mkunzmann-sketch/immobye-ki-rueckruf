@@ -662,6 +662,7 @@ def test_mail_vorlauf_erst_mail_dann_anruf_am_nachmittag():
     assert bot.tick() == 1
     v = apis.calls[0]["retell_llm_dynamic_variables"]
     assert v["kampagne_mail"] == "ja" and v["anlass"] == "kampagne" and v["gespraechsart"] == "neubau_schwabing"
+    assert "nur eine KI" in v["einstieg"] and "Spreche ich mit" not in v["einstieg"]
     assert apis.calls[0]["metadata"]["client_id"] == 106
     assert bot.db.kampagne_row(101)["status"] == "offen"   # hat keine Mail, wird nicht angerufen
 
@@ -849,3 +850,29 @@ def test_aufzeichnung_abgelehnt_loescht_aufnahme_und_legt_rueckruf_an():
     assert apis.geloescht == ["call1"]
     zeile = bot.db.calls(5)[0]
     assert zeile["recording_url"] == "" and "Aufzeichnung abgelehnt" in zeile["summary"]
+
+
+def test_einstieg_kampagne_und_anfrage():
+    from app.logic import anfrage_bezug, einstieg_text, tagesgruss
+    abend = datetime(2026, 12, 14, 17, 35, tzinfo=BER)
+    t = einstieg_text("Herr Koch", abend, "Immobye", "Marco Kunzmann", True, "Anfrage in München, Mobilnummer")
+    assert t.startswith("Schönen guten Abend, Herr Koch! Lea hier, von Immobye.")
+    assert "Immobilie in München angeschaut" in t and "nur eine KI" in t and t.endswith("Haben Sie zwei Minuten?")
+    assert "Spreche ich mit" not in t and "KI-Assistentin" not in t
+    # ohne Anrede kein voller Name in der Begrüßung
+    t2 = einstieg_text("Thordis Geiger", abend, "Immobye", "Marco Kunzmann", True, "Anfrage bei 3,3 % Rendite")
+    assert t2.startswith("Schönen guten Abend! Lea hier") and "nach einer Kapitalanlage erkundigt" in t2
+    assert "für eine Immobilie interessiert" in anfrage_bezug("Mobilnummer") and "München" not in anfrage_bezug("")
+    assert tagesgruss(datetime(2026, 12, 14, 9, 0, tzinfo=BER)) == "Schönen guten Morgen"
+    assert tagesgruss(datetime(2026, 12, 14, 13, 0, tzinfo=BER)) == "Schönen guten Tag"
+    # Rückruf auf eine Anfrage: klassische Vorstellung bleibt
+    t3 = einstieg_text("Herr Meyer", abend, "Immobye", "Timon Gottschalk", False)
+    assert t3 == "Hallo, hier ist Lea, die KI-Assistentin von Timon Gottschalk bei Immobye. Spreche ich mit Herrn Meyer?"
+
+
+def test_prompt_einstieg_und_aufzeichnung_nach_ja():
+    from app.retell_agent import BEGIN_MESSAGE, PROMPT
+    assert BEGIN_MESSAGE == "{{einstieg}}" and '"{{einstieg}}"' in PROMPT
+    assert 'Frag NIE "Spreche ich mit ...?"' in PROMPT
+    assert "direkt nach dem ersten Ja auf deinen Einstieg" in PROMPT
+    assert "Behaupte niemals, ein Mensch zu sein" in PROMPT

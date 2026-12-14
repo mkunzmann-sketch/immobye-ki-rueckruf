@@ -9,7 +9,7 @@ from .clients import PropstackClient, RetellClient
 from .config import Settings
 from .db import DB, iso, now_iso, parse_iso
 from .logic import (
-    SCHWABING, CallWindow, _hm, anfragen_signale, anrede, anrede_dativ, build_plan, classify_call, einheit_rendite,
+    SCHWABING, CallWindow, _hm, anfragen_signale, anrede, anrede_dativ, build_plan, classify_call, einheit_rendite, einstieg_text,
     gespraechsart, kampagne_ausschluss, kampagne_score, kontakt_email, next_attempt_at, pick_phone,
 )
 
@@ -380,7 +380,13 @@ class Bot:
         broker = self.ps.broker(broker_id) or {}
         kunde = anrede(contact.get("salutation"), contact.get("first_name"), contact.get("last_name"),
                        contact.get("name") or "")
+        kampagne = job["activity_id"] is None and art == SCHWABING
+        k_row = self.db.kampagne_row(job["client_id"]) if kampagne else None
+        makler_vollname = (f"{broker.get('first_name') or ''} {broker.get('last_name') or ''}".strip()
+                           or broker.get("name") or "dem Team")
         variables = {
+            "einstieg": einstieg_text(kunde, utcnow().astimezone(self.window.zone), self.s.firma_gesprochen,
+                                      makler_vollname, kampagne, (k_row["grund"] if k_row else "") or ""),
             "kunde_anrede": kunde,
             "kunde_anrede_dativ": anrede_dativ(kunde),
             "kunde_name": contact.get("name") or "",
@@ -388,11 +394,10 @@ class Bot:
             "objekt_ort": unit.get("city") or "",
             "makler_name": anrede(broker.get("salutation"), broker.get("first_name"), broker.get("last_name"),
                                   broker.get("name") or "unser Team"),
-            "makler_vollname": (f"{broker.get('first_name') or ''} {broker.get('last_name') or ''}".strip()
-                                or broker.get("name") or "dem Team"),
+            "makler_vollname": makler_vollname,
             "firma": self.s.firma_gesprochen,
             "gespraechsart": art,
-            "anlass": "kampagne" if (job["activity_id"] is None and art == SCHWABING) else "anfrage",
+            "anlass": "kampagne" if kampagne else "anfrage",
             "kampagne_mail": "ja" if self._mail_bekommen(job) else "nein",
         }
         attempt = job["attempts"] + 1

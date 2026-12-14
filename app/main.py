@@ -19,7 +19,8 @@ import json
 import time
 import logging
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from fastapi import BackgroundTasks, FastAPI, Form, Header, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
@@ -30,7 +31,7 @@ from .anrufe_page import ANRUFE_PAGE
 from .clients import PropstackClient, RetellClient, verify_retell_signature
 from .config import settings
 from .db import DB
-from .logic import anrede_dativ
+from .logic import anrede_dativ, einstieg_text
 from .worker import Bot
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -396,7 +397,10 @@ def demo_anruf(token: str = Form(...), nummer: str = Form(...), kunde: str = For
     try:
         res = bot.retell.create_call(
             from_number=settings.retell_from_number, to_number=nummer, agent_id=settings.retell_agent_id,
-            variables={"kunde_anrede": kunde or "Herr Kunzmann",
+            variables={"einstieg": einstieg_text(kunde or "Herr Kunzmann", datetime.now(ZoneInfo(settings.timezone)),
+                                                 settings.firma_gesprochen, makler_voll or "Timon Gottschalk",
+                                                 art == "neubau_schwabing", "Anfrage in München"),
+                       "kunde_anrede": kunde or "Herr Kunzmann",
                        "kunde_anrede_dativ": anrede_dativ(kunde or "Herr Kunzmann"), "kunde_name": kunde,
                        "objekt_titel": objekt or "Ihre Immobilienanfrage", "objekt_ort": "",
                        "makler_name": makler or "unser Team", "makler_vollname": makler_voll or "Timon Gottschalk",

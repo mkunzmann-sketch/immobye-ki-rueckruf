@@ -71,6 +71,39 @@ def anrede_dativ(anrede_text: str) -> str:
     return t
 
 
+def tagesgruss(local: datetime) -> str:
+    """Begrüßung passend zur Uhrzeit vor Ort."""
+    if local.hour < 11:
+        return "Schönen guten Morgen"
+    if local.hour < 17:
+        return "Schönen guten Tag"
+    return "Schönen guten Abend"
+
+
+def anfrage_bezug(grund: str | None) -> str:
+    """Worauf sich Lea im Kampagnen-Einstieg bezieht – nur, was laut Auswahlgrund wirklich stimmt."""
+    g = grund or ""
+    if "Anfrage in München" in g:
+        return "Sie hatten sich bei uns mal eine Immobilie in München angeschaut"
+    if "Rendite" in g or "Kapitalanlage" in g:
+        return "Sie hatten sich bei uns mal nach einer Kapitalanlage erkundigt"
+    return "Sie hatten sich bei uns mal für eine Immobilie interessiert"
+
+
+def einstieg_text(kunde: str, local: datetime, firma: str, makler_vollname: str,
+                  kampagne: bool, grund: str | None = None) -> str:
+    """Leas erster Satz. Kampagne: Name, Anlass, KI mit Augenzwinkern. Sonst die klassische Vorstellung."""
+    kunde = (kunde or "").strip()
+    if not kampagne:
+        return (f"Hallo, hier ist Lea, die KI-Assistentin von {makler_vollname} bei {firma}. "
+                f"Spreche ich mit {anrede_dativ(kunde)}?")
+    gruss = tagesgruss(local)
+    # Ohne Anrede (nur Vor- und Nachname) lieber ohne Namen grüßen als "Guten Abend, Thordis Geiger".
+    gruss = f"{gruss}, {kunde}!" if kunde.startswith(("Herr ", "Frau ")) else f"{gruss}!"
+    return (f"{gruss} Lea hier, von {firma}. {anfrage_bezug(grund)}, deshalb melde ich mich. "
+            "Ich bin zwar nur eine KI, aber über Kapitalanlagen rede ich wirklich gern. Haben Sie zwei Minuten?")
+
+
 # ---------------------------------------------------------------------------
 # Anrufzeiten
 # ---------------------------------------------------------------------------
