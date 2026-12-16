@@ -25,6 +25,7 @@ td{padding:12px;border-bottom:1px solid var(--line);vertical-align:top}tr:last-c
 .b-neg{background:var(--red-soft);color:var(--red)}.b-off{background:var(--gray-soft);color:var(--muted)}
 .tag{display:inline-block;font-size:11.5px;padding:2px 7px;border-radius:6px;background:var(--gray-soft);color:var(--muted);margin-left:6px}
 .infos div{margin:1px 0}.infos .k{color:var(--muted)}.sum{max-width:380px;line-height:1.4}
+.ms{margin-top:6px}.ms summary{cursor:pointer;color:#1f4e79;font-size:12px}.ms pre{white-space:pre-wrap;font-family:inherit;font-size:12px;line-height:1.45;margin:6px 0 0;padding:8px;background:#f3f6fa;border-radius:6px}
 .login{max-width:420px;margin:60px auto;background:#fff;border:1px solid var(--line);border-radius:12px;padding:24px}
 .login button{margin-top:12px;width:100%;padding:11px;border:0;border-radius:8px;background:var(--blue);color:#fff;font-size:15px;cursor:pointer}
 .empty{padding:40px;text-align:center;color:var(--muted)}
@@ -76,7 +77,7 @@ function render(){const L=gefiltert(),erreicht=L.filter(r=>!["nicht_erreicht","n
   <td><span class="name">${esc(r.name||"–")}</span>${r.test?'<span class="tag">Test</span>':r.anlass==="kampagne"?'<span class="tag">Kampagne</span>':'<span class="tag">Anfrage</span>'}
   <div class="sub">${esc(r.phone)}${ps?" · "+ps:""}</div><div class="sub">Versuch ${r.versuch||1}${r.mail_am?" · Mail "+new Date(r.mail_am).toLocaleDateString("de-DE"):""}</div>${r.auswahl?`<div class="sub">Ausgewählt (${r.punkte} Punkte): ${esc(r.auswahl)}</div>`:""}</td>
   <td><span class="badge ${e[1]}">${esc(e[0])}</span></td><td class="infos">${infos||'<span class="sub">–</span>'}</td>
-  <td class="sum">${esc(r.summary)||'<span class="sub">–</span>'}</td>
+  <td class="sum">${esc(r.summary)||'<span class="sub">–</span>'}${r.mitschrift?`<details class="ms"><summary>Mitschrift</summary><pre>${esc(r.mitschrift)}</pre></details>`:""}</td>
   <td>${r.dauer_s?Math.floor(r.dauer_s/60)+":"+String(r.dauer_s%60).padStart(2,"0"):"–"}${r.recording_url?`<div class="sub"><a href="${esc(r.recording_url)}" target="_blank">Aufnahme</a></div>`:""}</td></tr>`}).join("")}
  </tbody></table>`:'<div class="empty">Noch keine Anrufe in diesem Zeitraum.</div>'}</div>`}
 load();setInterval(()=>{if(token())load()},60000);

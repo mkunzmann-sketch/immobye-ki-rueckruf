@@ -60,7 +60,8 @@ CREATE TABLE IF NOT EXISTS anrufe (
     summary TEXT,
     dauer_s INTEGER,
     recording_url TEXT,
-    test INTEGER NOT NULL DEFAULT 0
+    test INTEGER NOT NULL DEFAULT 0,
+    mitschrift TEXT
 );
 CREATE INDEX IF NOT EXISTS anrufe_ts ON anrufe(ts);
 """
@@ -99,6 +100,10 @@ class DB:
                 self.conn.execute(f"ALTER TABLE kampagne ADD COLUMN {spalte}")
             except sqlite3.OperationalError:
                 pass
+        try:  # Anrufübersicht: wörtliche Mitschrift des Gesprächs nachrüsten
+            self.conn.execute("ALTER TABLE anrufe ADD COLUMN mitschrift TEXT")
+        except sqlite3.OperationalError:
+            pass
 
     def q(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
         with self.lock:

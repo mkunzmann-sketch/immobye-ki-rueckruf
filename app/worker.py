@@ -38,6 +38,21 @@ def _art(job) -> str | None:
         return None
 
 
+def _mitschrift(call: dict) -> str:
+    """Wörtliche Mitschrift von Retell, mit Lea/Kunde statt Agent/User. Leer, wenn keine vorliegt."""
+    t = (call.get("transcript") or "").strip()
+    if not t:
+        return ""
+    zeilen = []
+    for z in t.splitlines():
+        if z.startswith("Agent:"):
+            z = "Lea:" + z[6:]
+        elif z.startswith("User:"):
+            z = "Kunde:" + z[5:]
+        zeilen.append(z)
+    return "\n".join(zeilen)[:20000]
+
+
 def _group_ids(contact: dict) -> set[int]:
     ids = set(contact.get("group_ids") or [])
     for g in contact.get("groups") or []:
@@ -497,7 +512,8 @@ class Bot:
                 anlass=v.get("anlass") or ("kampagne" if job and job["activity_id"] is None else "anfrage"),
                 versuch=job["attempts"] if job else 1, ergebnis=ergebnis,
                 data_json=json.dumps(res.data or {}, ensure_ascii=False), summary=res.summary or "",
-                dauer_s=res.duration_s, recording_url=call.get("recording_url") or "", test=1 if test else 0)
+                dauer_s=res.duration_s, recording_url=call.get("recording_url") or "", test=1 if test else 0,
+                mitschrift=_mitschrift(call))
         except Exception:  # noqa: BLE001
             log.exception("Anruf konnte nicht protokolliert werden")
 

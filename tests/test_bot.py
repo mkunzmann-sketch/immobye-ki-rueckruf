@@ -876,3 +876,9 @@ def test_prompt_einstieg_und_aufzeichnung_nach_ja():
     assert 'Frag NIE "Spreche ich mit ...?"' in PROMPT
     assert "direkt nach dem ersten Ja auf deinen Einstieg" in PROMPT
     assert "Behaupte niemals, ein Mensch zu sein" in PROMPT
+
+
+def test_mitschrift_format():
+    from app.worker import _mitschrift
+    assert _mitschrift({"transcript": "Agent: Guten Abend!\nUser: Ja, hallo?\n"}) == "Lea: Guten Abend!\nKunde: Ja, hallo?"
+    assert _mitschrift({}) == "" and _mitschrift({"transcript": None}) == ""
