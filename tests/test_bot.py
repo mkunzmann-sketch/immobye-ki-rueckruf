@@ -882,3 +882,19 @@ def test_mitschrift_format():
     from app.worker import _mitschrift
     assert _mitschrift({"transcript": "Agent: Guten Abend!\nUser: Ja, hallo?\n"}) == "Lea: Guten Abend!\nKunde: Ja, hallo?"
     assert _mitschrift({}) == "" and _mitschrift({"transcript": None}) == ""
+
+
+def test_anrufpause_ueber_jahreswechsel():
+    w = CallWindow(weekday_start="17:30", weekday_end="19:00", saturday_start="00:00", saturday_end="00:00",
+                   pause_von="2026-12-22", pause_bis="2027-01-10")
+    assert w.is_open(datetime(2026, 12, 21, 17, 45, tzinfo=BER))          # heute wird noch angerufen
+    assert not w.is_open(datetime(2026, 12, 22, 17, 45, tzinfo=BER))      # erster Pausentag
+    assert not w.is_open(datetime(2027, 1, 8, 17, 45, tzinfo=BER))        # letzter Werktag in der Pause
+    assert w.is_open(datetime(2027, 1, 11, 17, 45, tzinfo=BER))           # Montag danach läuft es wieder
+    # Wiederholungen vom 21.12. landen erst nach der Pause
+    assert w.next_open(datetime(2026, 12, 21, 19, 30, tzinfo=BER)) == datetime(2027, 1, 11, 17, 30, tzinfo=BER)
+
+
+def test_ohne_anrufpause_wie_bisher():
+    w = CallWindow(weekday_start="17:30", weekday_end="19:00")
+    assert w.is_open(datetime(2026, 12, 22, 17, 45, tzinfo=BER))

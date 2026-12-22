@@ -68,7 +68,8 @@ class Bot:
         self.ps = propstack
         self.retell = retell
         self.clock = clock
-        self.window = CallWindow(s.timezone, s.weekday_start, s.weekday_end, s.saturday_start, s.saturday_end)
+        self.window = CallWindow(s.timezone, s.weekday_start, s.weekday_end, s.saturday_start, s.saturday_end,
+                                 s.call_pause_von, s.call_pause_bis)
         self._einheiten: dict[int, dict] = {}   # Zwischenspeicher für die Bewertung
 
     # ------------------------------------------------------------------

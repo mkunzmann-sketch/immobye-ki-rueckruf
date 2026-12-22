@@ -123,6 +123,8 @@ def _kampagne_info() -> dict:
             "budget_usd": settings.kampagne_budget_usd,
             "kampagne_kosten_usd": round(bot.kampagne_kosten_cent() / 100, 2),
             "pause_grund": bot.db.get_state("kampagne_pause_grund") or "",
+            "anrufpause": {"von": settings.call_pause_von, "bis": settings.call_pause_bis,
+                           "naechster_anruftag": bot.window.next_open(bot.clock()).date().isoformat()},
             "einheit_felder_ohne_rendite": bot.db.get_state("einheit_felder") or "",
             "retell_kosten_usd_monat": round(bot.db.cost(monat) / 100, 2)}
 

@@ -100,6 +100,10 @@ class Settings:
     weekday_end: str = field(default_factory=lambda: os.getenv("CALL_WEEKDAY_END", "19:00"))
     saturday_start: str = field(default_factory=lambda: os.getenv("CALL_SATURDAY_START", "00:00"))
     saturday_end: str = field(default_factory=lambda: os.getenv("CALL_SATURDAY_END", "00:00"))
+    # Anrufpause über den Jahreswechsel (Marco, 21.12.2026): 22.12. bis einschließlich 10.01. keine Anrufe,
+    # danach läuft alles von selbst weiter. Leer lassen = keine Pause.
+    call_pause_von: str = field(default_factory=lambda: os.getenv("CALL_PAUSE_VON", "2026-12-22"))
+    call_pause_bis: str = field(default_factory=lambda: os.getenv("CALL_PAUSE_BIS", "2027-01-10"))
 
     # Speicherort der Datenbank (bei Render auf der Festplatte /var/data)
     db_path: str = field(default_factory=lambda: os.getenv("DB_PATH", "data/rueckruf.sqlite3"))

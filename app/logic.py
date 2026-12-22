@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import html
 from dataclasses import dataclass, field
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import holidays
@@ -120,13 +120,21 @@ class CallWindow:
     weekday_end: str = "19:00"
     saturday_start: str = "10:00"
     saturday_end: str = "14:00"
+    pause_von: str = ""   # Anrufpause (z. B. Weihnachten): erster und letzter Tag ohne Anrufe, JJJJ-MM-TT
+    pause_bis: str = ""
 
     def __post_init__(self):
         self.zone = ZoneInfo(self.tz)
         self._hol = holidays.Germany(subdiv="NW")
+        self._pause = None
+        if self.pause_von and self.pause_bis:
+            self._pause = (date.fromisoformat(self.pause_von), date.fromisoformat(self.pause_bis))
+
+    def in_pause(self, d) -> bool:
+        return bool(self._pause) and self._pause[0] <= d <= self._pause[1]
 
     def _bounds(self, d) -> tuple[time, time] | None:
-        if d in self._hol:
+        if d in self._hol or self.in_pause(d):
             return None
         wd = d.weekday()
         if wd < 5:
@@ -145,7 +153,7 @@ class CallWindow:
     def next_open(self, when: datetime) -> datetime:
         """Frühester erlaubter Zeitpunkt ab `when` (inklusive)."""
         local = when.astimezone(self.zone)
-        for i in range(0, 14):
+        for i in range(0, 90):
             day = (local + timedelta(days=i)).date()
             b = self._bounds(day)
             if not b:
